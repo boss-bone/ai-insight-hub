@@ -1,0 +1,114 @@
+{
+  "site": {
+    "name": "AI 洞察站",
+    "name_en": "AI Insight Hub",
+    "description": "面向产品经理的一站式 AI 资讯聚合平台：自动采集、去重整合、AI 解读、Agent 问答",
+    "default_locale": "zh-CN",
+    "timezone": "Asia/Shanghai"
+  },
+  "collector": {
+    "enabled": true,
+    "frequency_hours": 12,
+    "collect_on_start": true,
+    "max_items_per_source": 30,
+    "request_timeout": 15,
+    "http_headers": {
+      "User-Agent": "AI-Insight-Hub/1.0 (+https://github.com/yourname/ai-insight-hub)",
+      "Accept": "application/rss+xml, application/xml, application/json, text/html;q=0.9, */*;q=0.8"
+    },
+    "sources": [
+      {
+        "id": "hackernews",
+        "name": "Hacker News",
+        "type": "api",
+        "enabled": true,
+        "endpoint": "https://hacker-news.firebaseio.com/v0/topstories.json",
+        "max_items": 30,
+        "description": "科技社区热门讨论，AI 相关主题筛选"
+      },
+      {
+        "id": "producthunt",
+        "name": "Product Hunt",
+        "type": "api",
+        "enabled": false,
+        "endpoint": "https://api.producthunt.com/v2/api/graphql",
+        "max_items": 20,
+        "needs_token": true,
+        "description": "新品发布平台（需要 Product Hunt API Token 才启用）"
+      },
+      {
+        "id": "techcrunch",
+        "name": "TechCrunch AI",
+        "type": "rss",
+        "enabled": true,
+        "endpoint": "https://techcrunch.com/category/artificial-intelligence/feed/",
+        "max_items": 20,
+        "description": "科技媒体 AI 频道"
+      },
+      {
+        "id": "jiqizhixin",
+        "name": "机器之心",
+        "type": "rss",
+        "enabled": false,
+        "endpoint": "https://www.jiqizhixin.com/rss",
+        "max_items": 20,
+        "description": "中文 AI 专业媒体（注意：机器之心已关闭免费 RSS，转为商业数据服务；如需接入请自建 RSSHub 并填入 rsshub 端点，或联系官方获取 API）"
+      },
+      {
+        "id": "qbitai",
+        "name": "量子位",
+        "type": "rss",
+        "enabled": true,
+        "endpoint": "https://www.qbitai.com/feed",
+        "max_items": 20,
+        "description": "中文 AI 科技媒体"
+      },
+      {
+        "id": "arxiv",
+        "name": "arXiv cs.AI",
+        "type": "rss",
+        "enabled": true,
+        "endpoint": "https://rss.arxiv.org/rss/cs.AI",
+        "max_items": 20,
+        "description": "AI 领域最新论文"
+      },
+      {
+        "id": "theverge",
+        "name": "The Verge AI",
+        "type": "rss",
+        "enabled": true,
+        "endpoint": "https://www.theverge.com/rss/ai-artificial-intelligence/index.xml",
+        "max_items": 20,
+        "description": "科技媒体 AI 板块"
+      },
+      {
+        "id": "venturebeat",
+        "name": "VentureBeat AI",
+        "type": "rss",
+        "enabled": true,
+        "endpoint": "https://venturebeat.com/category/ai/feed/",
+        "max_items": 20,
+        "description": "AI 商业与投资媒体"
+      }
+    ]
+  },
+  "processor": {
+    "dedup_threshold": 0.85,
+    "relevance_threshold": 0.6,
+    "max_terms": 8,
+    "language": "zh-CN"
+  },
+  "llm": {
+    "provider": "deepseek",
+    "model": "deepseek-chat",
+    "base_url": "https://api.deepseek.com/v1/chat/completions",
+    "api_key_env": "DEEPSEEK_API_KEY",
+    "timeout": 60,
+    "max_retries": 2
+  },
+  "server": {
+    "host": "0.0.0.0",
+    "port": 8000,
+    "database": "data/insight.db"
+  }
+}
