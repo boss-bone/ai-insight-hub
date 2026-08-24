@@ -16,10 +16,11 @@ npm-debug.log*
 .env
 
 # 运行时数据
-data/*.db
-data/*.db-wal
-data/*.db-shm
+*.db
+*.db-wal
+*.db-shm
 *.sqlite3
+data/*.db*
 
 # IDE / 系统
 .idea/

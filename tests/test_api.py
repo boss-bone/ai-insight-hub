@@ -24,7 +24,7 @@ CONFIG = {
     "llm": {"provider": "deepseek", "model": "deepseek-chat",
             "base_url": "https://api.deepseek.com/v1/chat/completions",
             "api_key_env": "DEEPSEEK_API_KEY", "timeout": 60, "max_retries": 2},
-    "server": {"host": "0.0.0.0", "port": 8000, "database": "test.db"},
+    "server": {"host": "0.0.0.0", "port": 8000, "database": os.path.join(_TMP, "test.db")},
 }
 with open(os.environ["AIH_CONFIG"], "w", encoding="utf-8") as f:
     json.dump(CONFIG, f, ensure_ascii=False)
