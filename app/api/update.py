@@ -1,59 +1,64 @@
-"""更新任务 API：POST /trigger、GET /latest、GET /{job_id}。
-
-★ 路由顺序坑：/latest 必须定义在 /{job_id} 之前，否则被路径参数吞掉。
-"""
+"""更新任务 API — 手动触发 + 进度轮询"""
+import asyncio
 import json
+import uuid
+from datetime import datetime
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.models import UpdateLog
-from app.services.update_job import new_job_id, run_update_async
+from app.services.update_job import run_update_pipeline
 
 router = APIRouter(prefix="/api/update", tags=["update"])
 
 
-def _log_dict(log: UpdateLog) -> dict:
-    try:
-        stats = json.loads(log.stats or "{}")
-    except Exception:
-        stats = {}
-    return {
-        "job_id": log.job_id,
-        "trigger": log.trigger,
-        "status": log.status,
-        "progress": log.progress,
-        "stage": log.stage,
-        "stats": stats,
-        "duration": log.duration,
-        "created_at": log.created_at.isoformat() if log.created_at else None,
-        "finished_at": log.finished_at.isoformat() if log.finished_at else None,
-    }
-
-
 @router.post("/trigger")
-def trigger_update(db: Session = Depends(get_db)):
-    """手动触发一次 采集→去重→整合→入库（后台线程执行）。"""
-    job_id = new_job_id("manual")
-    db.add(UpdateLog(job_id=job_id, trigger="manual", status="running",
-                     progress=0, stage="pending"))
-    db.commit()
-    run_update_async(job_id, trigger="manual")
-    return {"job_id": job_id, "status": "started"}
+async def trigger_update(session: Session = Depends(get_db)):
+    """手动触发一次更新（后台执行，返回 job_id 供轮询）"""
+    running = session.query(UpdateLog).filter(UpdateLog.status == "running").first()
+    if running:
+        return {"job_id": running.job_id, "status": "running", "already_running": True}
+
+    job_id = uuid.uuid4().hex[:12]
+    session.add(UpdateLog(job_id=job_id, trigger="manual", status="pending",
+                          progress=0, stage="queued"))
+    session.commit()
+    asyncio.create_task(run_update_pipeline(trigger="manual", job_id=job_id))
+    return {"job_id": job_id, "status": "pending", "already_running": False}
 
 
 @router.get("/latest")
-def latest_job(db: Session = Depends(get_db)):
-    log = db.query(UpdateLog).order_by(UpdateLog.id.desc()).first()
-    if not log:
-        raise HTTPException(404, "暂无更新任务")
-    return _log_dict(log)
+def latest_job(session: Session = Depends(get_db)):
+    """最近一次任务（注意：必须定义在 /{job_id} 之前，否则被路径参数路由吞掉）"""
+    job = session.query(UpdateLog).order_by(UpdateLog.started_at.desc()).first()
+    if not job:
+        return {"job_id": None, "status": "none"}
+    return _job_payload(job)
 
 
 @router.get("/{job_id}")
-def job_status(job_id: str, db: Session = Depends(get_db)):
-    log = db.query(UpdateLog).filter_by(job_id=job_id).first()
-    if not log:
+def get_job(job_id: str, session: Session = Depends(get_db)):
+    job = session.get(UpdateLog, job_id)
+    if not job:
         raise HTTPException(404, "任务不存在")
-    return _log_dict(log)
+    return _job_payload(job)
+
+
+def _job_payload(job: UpdateLog) -> dict:
+    try:
+        stats = json.loads(job.stats or "{}")
+    except json.JSONDecodeError:
+        stats = {}
+    return {
+        "job_id": job.job_id,
+        "trigger": job.trigger,
+        "status": job.status,
+        "progress": job.progress,
+        "stage": job.stage,
+        "stats": stats,
+        "started_at": job.started_at.isoformat() if job.started_at else None,
+        "finished_at": job.finished_at.isoformat() if job.finished_at else None,
+        "duration_sec": job.duration_sec,
+    }

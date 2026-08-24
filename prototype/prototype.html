@@ -1,0 +1,958 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AI 洞察站 · 高保真交互原型 v2</title>
+<style>
+:root{
+  --primary:#6366f1; --primary-dark:#4f46e5; --primary-light:#eef2ff;
+  --bg:#f6f7fb; --card:#fff; --text:#1e293b; --text2:#64748b; --text3:#94a3b8;
+  --border:#e2e8f0; --success:#10b981; --warn:#f59e0b; --danger:#ef4444;
+  --radius:12px; --shadow:0 1px 3px rgba(0,0,0,.06),0 4px 16px rgba(0,0,0,.05);
+}
+*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--text);line-height:1.6}
+a{color:inherit;text-decoration:none}
+button{font-family:inherit;cursor:pointer;border:none}
+
+/* ====== Top bar ====== */
+.topbar{position:sticky;top:0;z-index:100;background:rgba(255,255,255,.92);backdrop-filter:blur(12px);border-bottom:1px solid var(--border)}
+.topbar-inner{max-width:1200px;margin:0 auto;padding:12px 24px;display:flex;align-items:center;gap:16px}
+.logo{display:flex;align-items:center;gap:10px;font-weight:700;font-size:19px}
+.logo-icon{width:34px;height:34px;border-radius:10px;background:linear-gradient(135deg,#6366f1,#8b5cf6);display:flex;align-items:center;justify-content:center;color:#fff;font-size:18px}
+.logo small{font-size:11px;font-weight:400;color:var(--text2);display:block;margin-top:-2px}
+.search{flex:1;max-width:440px;position:relative}
+.search input{width:100%;padding:9px 16px 9px 40px;border:1px solid var(--border);border-radius:24px;font-size:14px;background:#f8fafc;outline:none;transition:.2s}
+.search input:focus{border-color:var(--primary);background:#fff;box-shadow:0 0 0 3px var(--primary-light)}
+.search .icon{position:absolute;left:14px;top:50%;transform:translateY(-50%);color:var(--text3)}
+.topbar-actions{display:flex;gap:10px;margin-left:auto}
+.btn{padding:8px 18px;border-radius:22px;font-size:13.5px;font-weight:500;transition:.2s;display:inline-flex;align-items:center;gap:6px}
+.btn-primary{background:var(--primary);color:#fff}
+.btn-primary:hover{background:var(--primary-dark)}
+.btn-ghost{background:transparent;color:var(--text2);border:1px solid var(--border)}
+.btn-ghost:hover{border-color:var(--primary);color:var(--primary)}
+.btn-update{background:linear-gradient(135deg,#059669,#10b981);color:#fff}
+.btn-update:hover{filter:brightness(1.08)}
+.btn-update.running{opacity:.8;pointer-events:none}
+.spin{display:inline-block;width:13px;height:13px;border:2px solid rgba(255,255,255,.4);border-top-color:#fff;border-radius:50%;animation:rot .8s linear infinite}
+@keyframes rot{to{transform:rotate(360deg)}}
+.badge{display:inline-flex;align-items:center;gap:4px;font-size:11.5px;padding:2px 9px;border-radius:20px;font-weight:500}
+
+/* ====== Banner ====== */
+.banner{background:linear-gradient(90deg,#eef2ff,#f5f3ff);border-bottom:1px solid #e0e7ff}
+.banner-inner{max-width:1200px;margin:0 auto;padding:10px 24px;display:flex;align-items:center;gap:10px;font-size:14px;color:#4338ca}
+.banner .dot{width:8px;height:8px;border-radius:50%;background:var(--success);animation:pulse 2s infinite;flex-shrink:0}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.4}}
+.banner b{color:var(--primary-dark)}
+.banner .link{margin-left:auto;color:var(--primary);font-weight:600;font-size:13px}
+.banner .updating{background:#fffbeb;border-bottom:1px solid #fde68a;color:#92400e}
+.banner .updating .dot{background:var(--warn);animation:none}
+.banner .bar-wrap{flex:1;max-width:220px;height:6px;background:#fde68a;border-radius:3px;overflow:hidden}
+.banner .bar{height:100%;background:linear-gradient(90deg,#f59e0b,#f97316);border-radius:3px;transition:width .5s}
+
+/* ====== Layout ====== */
+.layout{max-width:1200px;margin:0 auto;padding:24px;display:grid;grid-template-columns:200px 1fr;gap:24px}
+.sidebar .sec-title{font-size:12px;color:var(--text3);font-weight:600;margin-bottom:10px;letter-spacing:.5px}
+.filter-group{background:var(--card);border:1px solid var(--border);border-radius:var(--radius);padding:16px;margin-bottom:16px}
+.filter-group h4{font-size:13px;color:var(--text2);margin-bottom:10px;font-weight:600}
+.f-item{display:block;width:100%;text-align:left;padding:7px 10px;border-radius:8px;font-size:13.5px;color:var(--text2);background:none;transition:.15s}
+.f-item:hover{background:var(--primary-light);color:var(--primary)}
+.f-item.active{background:var(--primary);color:#fff;font-weight:500}
+.f-item .count{float:right;font-size:11px;opacity:.7}
+.legend{background:var(--card);border:1px solid var(--border);border-radius:var(--radius);padding:14px 16px;font-size:12px;color:var(--text2)}
+.legend .row{display:flex;align-items:center;gap:8px;padding:3px 0}
+.src-stats{background:var(--card);border:1px solid var(--border);border-radius:var(--radius);padding:14px 16px;font-size:12px;color:var(--text2);margin-bottom:16px}
+.src-stats .num{font-size:22px;font-weight:700;color:var(--primary);display:block}
+.src-stats .ok{color:var(--success);font-weight:600}
+
+/* ====== Content ====== */
+.main h1{font-size:20px;margin-bottom:4px;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.main .sub{font-size:13px;color:var(--text2);margin-bottom:20px}
+.refresh-time{display:inline-flex;align-items:center;gap:6px;background:var(--primary-light);color:var(--primary-dark);padding:4px 12px;border-radius:20px;font-size:12px;font-weight:600}
+
+/* ====== Cards ====== */
+.card{background:var(--card);border:1px solid var(--border);border-radius:var(--radius);padding:18px 20px;margin-bottom:14px;cursor:pointer;transition:.2s;box-shadow:var(--shadow)}
+.card:hover{border-color:var(--primary);transform:translateY(-2px);box-shadow:0 6px 20px rgba(99,102,241,.12)}
+.card-top{display:flex;align-items:center;gap:8px;margin-bottom:8px;flex-wrap:wrap}
+.cat{background:var(--primary-light);color:var(--primary-dark);padding:2px 10px;border-radius:16px;font-size:11.5px;font-weight:600}
+.cat.green{background:#d1fae5;color:#047857}
+.cat.amber{background:#fef3c7;color:#b45309}
+.cat.pink{background:#fce7f3;color:#be185d}
+.cat.blue{background:#dbeafe;color:#1d4ed8}
+.cat.violet{background:#ede9fe;color:#6d28d9}
+.multi-src{background:#ecfdf5;color:#059669;border:1px solid #a7f3d0}
+.card h3{font-size:16.5px;font-weight:600;margin-bottom:6px;line-height:1.5}
+.card h3:hover{color:var(--primary)}
+.card .summary{font-size:13.5px;color:var(--text2);margin-bottom:12px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.card-bottom{display:flex;align-items:center;gap:12px;font-size:12px;color:var(--text3);flex-wrap:wrap}
+.card-bottom .time{display:flex;align-items:center;gap:4px}
+.src-tag{display:inline-flex;align-items:center;gap:3px;background:#f1f5f9;padding:2px 8px;border-radius:6px;font-size:11px;color:var(--text2)}
+.src-tag .flag{width:6px;height:6px;border-radius:50%;display:inline-block}
+.hot{display:inline-flex;align-items:center;gap:3px;background:#fef2f2;color:#dc2626;font-size:11px;padding:2px 8px;border-radius:6px;font-weight:600}
+.load-more{display:block;margin:24px auto;padding:10px 32px;border:1px dashed var(--border);border-radius:20px;background:none;color:var(--text2);font-size:14px}
+.load-more:hover{border-color:var(--primary);color:var(--primary)}
+
+/* ====== Detail ====== */
+.page-detail{display:none}
+.detail-layout{max-width:1200px;margin:0 auto;padding:24px;display:grid;grid-template-columns:1fr 320px;gap:24px}
+.back-btn{display:inline-flex;align-items:center;gap:6px;color:var(--text2);font-size:13.5px;margin-bottom:16px;padding:6px 14px;border-radius:8px;background:var(--card);border:1px solid var(--border)}
+.back-btn:hover{color:var(--primary);border-color:var(--primary)}
+.detail-main{background:var(--card);border:1px solid var(--border);border-radius:var(--radius);padding:32px 36px;box-shadow:var(--shadow)}
+.detail-main h1{font-size:26px;line-height:1.45;margin-bottom:12px}
+.detail-meta{display:flex;flex-wrap:wrap;align-items:center;gap:12px;font-size:13px;color:var(--text2);padding-bottom:18px;border-bottom:1px solid var(--border);margin-bottom:22px}
+.article-body{font-size:15px;color:#334155}
+.article-body h2{font-size:18px;margin:26px 0 10px;padding-left:12px;border-left:4px solid var(--primary);line-height:1.4}
+.article-body p{margin-bottom:14px}
+.article-body ul,.article-body ol{margin:0 0 14px 22px}
+.article-body li{margin-bottom:6px}
+.article-body .callout{background:#f8fafc;border:1px solid var(--border);border-left:4px solid var(--primary);border-radius:8px;padding:14px 16px;margin:16px 0;font-size:14px}
+.article-body .callout.warn{border-left-color:var(--warn);background:#fffbeb}
+.article-body .callout.deep{border-left-color:#8b5cf6;background:#faf5ff}
+.article-body mark{background:#fef9c3;padding:0 4px;border-radius:4px;cursor:pointer}
+.article-body mark:hover{background:#fde047}
+
+/* ====== Logic diagram (flowchart) ====== */
+.diagram{background:#f8fafc;border:1px solid var(--border);border-radius:12px;padding:20px;margin:18px 0}
+.diagram .d-title{font-size:13px;font-weight:600;color:var(--text2);margin-bottom:14px;display:flex;align-items:center;gap:6px}
+.diagram .d-title .em{font-size:15px}
+.flow{display:flex;flex-direction:column;align-items:center;gap:2px}
+.flow-row{display:flex;align-items:center;justify-content:center;gap:10px;flex-wrap:wrap}
+.flow-node{background:#fff;border:1.5px solid var(--primary);border-radius:10px;padding:8px 14px;font-size:12.5px;font-weight:600;color:var(--primary-dark);text-align:center;min-width:86px}
+.flow-node.alt{border-color:#8b5cf6;color:#6d28d9;background:#faf5ff}
+.flow-node.ok{border-color:var(--success);color:#047857;background:#ecfdf5}
+.flow-node.muted{border-color:var(--border);color:var(--text2);background:#f1f5f9;font-weight:500}
+.flow-arrow{color:var(--text3);font-size:13px;line-height:1;padding:1px 0}
+.flow-arrow.horiz{display:flex;align-items:center;gap:2px}
+.flow-label{font-size:11px;color:var(--text3);margin-top:2px}
+
+/* ====== Prompt panel ====== */
+.prompt-panel{margin-top:26px;border:1px dashed #c4b5fd;border-radius:12px;overflow:hidden}
+.prompt-panel .p-head{background:#f5f3ff;padding:10px 16px;font-size:13px;font-weight:600;color:#6d28d9;cursor:pointer;display:flex;align-items:center;gap:8px;user-select:none}
+.prompt-panel .p-head:hover{background:#ede9fe}
+.prompt-panel .p-head .arrow{transition:.2s;font-size:11px}
+.prompt-panel .p-head.open .arrow{transform:rotate(90deg)}
+.prompt-panel .p-body{display:none;padding:16px;background:#faf9ff;font-size:12.5px;color:#4c1d95;white-space:pre-wrap;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;line-height:1.7;max-height:360px;overflow-y:auto}
+.prompt-panel .p-body.show{display:block}
+
+/* ====== Sources ====== */
+.sources{margin-top:28px;padding-top:20px;border-top:1px solid var(--border)}
+.sources h3{font-size:14px;color:var(--text2);margin-bottom:10px}
+.src-link{display:flex;align-items:center;gap:8px;padding:8px 12px;border:1px solid var(--border);border-radius:8px;margin-bottom:8px;font-size:13.5px;color:var(--text)}
+.src-link:hover{border-color:var(--primary);background:var(--primary-light)}
+.src-link .site{font-weight:600;color:var(--primary)}
+.src-link .time{margin-left:auto;color:var(--text3);font-size:12px}
+
+/* ====== Side ====== */
+.detail-side{position:sticky;top:76px;align-self:start;display:flex;flex-direction:column;gap:16px}
+.panel{background:var(--card);border:1px solid var(--border);border-radius:var(--radius);padding:18px;box-shadow:var(--shadow)}
+.panel h3{font-size:13.5px;font-weight:600;margin-bottom:12px;display:flex;align-items:center;gap:8px;color:var(--text)}
+.panel h3 .em{font-size:16px}
+.term-card{border:1px solid var(--border);border-radius:10px;padding:12px 14px;margin-bottom:10px;transition:.2s}
+.term-card.highlight{border-color:var(--primary);background:var(--primary-light);box-shadow:0 0 0 3px rgba(99,102,241,.15)}
+.term-card .term-name{font-weight:600;font-size:13.5px;display:flex;align-items:center;gap:6px}
+.term-card .term-name .en{color:var(--text3);font-weight:400;font-size:11.5px}
+.term-card .diff{margin-left:auto;font-size:10px;padding:1px 7px;border-radius:10px;font-weight:600}
+.diff.easy{background:#d1fae5;color:#047857}
+.diff.medium{background:#fef3c7;color:#b45309}
+.diff.hard{background:#fce7f3;color:#be185d}
+.term-card .exp{font-size:12.5px;color:var(--text2);margin-top:6px;line-height:1.6}
+.term-card .analogy{font-size:12px;color:var(--text3);margin-top:5px;padding-top:5px;border-top:1px dashed var(--border)}
+.term-card .analogy b{color:var(--text2)}
+
+/* ====== Agent ====== */
+.agent-box{background:linear-gradient(160deg,#eef2ff,#faf5ff);border:1px solid #e0e7ff}
+.agent-box h3{color:var(--primary-dark)}
+.chat-msgs{max-height:280px;overflow-y:auto;display:flex;flex-direction:column;gap:10px;margin-bottom:12px}
+.msg{max-width:92%;padding:10px 13px;border-radius:12px;font-size:13px;line-height:1.6}
+.msg.user{align-self:flex-end;background:var(--primary);color:#fff;border-bottom-right-radius:4px}
+.msg.agent{align-self:flex-start;background:#fff;border:1px solid var(--border);border-bottom-left-radius:4px}
+.msg.agent .who{font-size:11px;color:var(--primary);font-weight:600;margin-bottom:3px;display:flex;align-items:center;gap:4px}
+.msg .suggest{color:var(--primary);font-size:12.5px;margin-top:6px;display:block}
+.chat-input{display:flex;gap:8px}
+.chat-input input{flex:1;padding:9px 14px;border:1px solid var(--border);border-radius:18px;font-size:13px;outline:none;background:#fff}
+.chat-input input:focus{border-color:var(--primary)}
+.chat-input button{background:var(--primary);color:#fff;border-radius:18px;padding:8px 16px;font-size:13px;font-weight:600}
+.chat-input button:hover{background:var(--primary-dark)}
+.typing{display:inline-flex;gap:4px;padding:10px 14px;background:#fff;border:1px solid var(--border);border-radius:12px;align-self:flex-start}
+.typing span{width:6px;height:6px;border-radius:50%;background:var(--text3);animation:typing 1.2s infinite}
+.typing span:nth-child(2){animation-delay:.2s}
+.typing span:nth-child(3){animation-delay:.4s}
+@keyframes typing{0%,100%{opacity:.3;transform:translateY(0)}50%{opacity:1;transform:translateY(-3px)}}
+
+/* ====== Update Modal ====== */
+.modal-mask{position:fixed;inset:0;background:rgba(15,23,42,.5);backdrop-filter:blur(4px);z-index:300;display:none;align-items:center;justify-content:center;padding:20px}
+.modal-mask.show{display:flex}
+.modal{background:#fff;border-radius:16px;max-width:560px;width:100%;max-height:86vh;overflow-y:auto;box-shadow:0 24px 60px rgba(0,0,0,.25)}
+.modal-head{padding:20px 24px 14px;border-bottom:1px solid var(--border);display:flex;align-items:center;gap:12px}
+.modal-head h2{font-size:17px;flex:1}
+.modal-head .close{width:30px;height:30px;border-radius:8px;background:#f1f5f9;font-size:15px;color:var(--text2)}
+.modal-head .close:hover{background:#e2e8f0}
+.modal-body{padding:20px 24px}
+.stage-list{display:flex;flex-direction:column;gap:0}
+.stage{display:flex;gap:14px;padding:10px 0;opacity:.45}
+.stage.active{opacity:1}
+.stage.done{opacity:.85}
+.stage .s-icon{width:28px;height:28px;border-radius:50%;background:#e2e8f0;display:flex;align-items:center;justify-content:center;font-size:13px;flex-shrink:0;margin-top:2px}
+.stage.active .s-icon{background:var(--primary-light);color:var(--primary);animation:pulse 1.5s infinite}
+.stage.done .s-icon{background:#d1fae5;color:#047857}
+.stage .s-body{flex:1}
+.stage .s-title{font-weight:600;font-size:14px}
+.stage .s-desc{font-size:12.5px;color:var(--text2);margin-top:2px}
+.stage .s-bar{height:5px;background:#e2e8f0;border-radius:3px;margin-top:8px;overflow:hidden}
+.stage .s-bar i{display:block;height:100%;background:linear-gradient(90deg,var(--primary),#8b5cf6);border-radius:3px;transition:width .6s}
+.stage .s-detail{font-size:12px;color:var(--text3);margin-top:5px;font-family:ui-monospace,Menlo,monospace}
+.stage.done .s-bar i{width:100%!important}
+.src-grid{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:10px}
+.src-chip{font-size:11.5px;padding:5px 9px;border-radius:8px;background:#f8fafc;border:1px solid var(--border);color:var(--text2);display:flex;align-items:center;gap:5px}
+.src-chip.done{border-color:#a7f3d0;background:#ecfdf5;color:#047857}
+.src-chip.fail{border-color:#fecaca;background:#fef2f2;color:#dc2626}
+.src-chip .flag{width:7px;height:7px;border-radius:50%;background:var(--text3);flex-shrink:0}
+.src-chip.done .flag{background:var(--success)}
+.src-chip.fail .flag{background:var(--danger)}
+.result-box{background:linear-gradient(135deg,#ecfdf5,#f0fdf4);border:1px solid #a7f3d0;border-radius:12px;padding:18px;text-align:center}
+.result-box .big{font-size:30px;font-weight:700;color:#047857}
+.result-box .label{font-size:13px;color:#065f46;margin-top:2px}
+.result-box .meta{font-size:12px;color:#059669;margin-top:8px}
+.result-box .btns{margin-top:14px;display:flex;gap:10px;justify-content:center}
+.modal-foot{padding:14px 24px;border-top:1px solid var(--border);font-size:11.5px;color:var(--text3);display:flex;justify-content:space-between;align-items:center}
+
+/* ====== Toast ====== */
+.toast{position:fixed;bottom:28px;left:50%;transform:translateX(-50%) translateY(80px);background:#1e293b;color:#fff;padding:12px 22px;border-radius:12px;font-size:13.5px;z-index:999;transition:.3s;opacity:0;box-shadow:0 8px 30px rgba(0,0,0,.2)}
+.toast.show{transform:translateX(-50%) translateY(0);opacity:1}
+
+/* ====== Mobile ====== */
+@media (max-width:900px){
+  .layout{grid-template-columns:1fr;padding:16px}
+  .sidebar{display:none}
+  .detail-layout{grid-template-columns:1fr;padding:16px}
+  .detail-side{position:static;order:2}
+  .detail-main{padding:20px}
+  .topbar-inner{padding:10px 16px;gap:10px}
+  .search{max-width:none}
+  .topbar-actions .btn-ghost{display:none}
+  .detail-main h1{font-size:20px}
+  .src-grid{grid-template-columns:1fr}
+}
+
+/* ====== Prototype toolbar ====== */
+.proto-toolbar{position:fixed;bottom:0;left:0;right:0;background:#1e293b;color:#fff;z-index:200;display:flex;align-items:center;justify-content:center;gap:12px;padding:8px 16px;font-size:12px;flex-wrap:wrap}
+.proto-toolbar button{background:#334155;color:#fff;padding:5px 14px;border-radius:16px;font-size:12px}
+.proto-toolbar button:hover{background:#475569}
+.proto-toolbar .hint{color:#94a3b8;margin-right:8px}
+</style>
+</head>
+<body>
+
+<!-- ===================== TOP BAR ===================== -->
+<header class="topbar">
+  <div class="topbar-inner">
+    <a class="logo" href="#" onclick="showList();return false;">
+      <span class="logo-icon">⚡</span>
+      <span>AI 洞察站<small>AI Insight Hub · for PM</small></span>
+    </a>
+    <div class="search">
+      <span class="icon">🔍</span>
+      <input type="text" id="searchInput" placeholder="搜索 AI 资讯、机器人、技术…" oninput="onSearch(this.value)">
+    </div>
+    <div class="topbar-actions">
+      <button class="btn btn-ghost" onclick="toast('收藏功能 V2 上线')">⭐ 收藏</button>
+      <button class="btn btn-update" id="btnUpdate" onclick="startUpdate()">🔄 立即更新</button>
+    </div>
+  </div>
+</header>
+
+<!-- ===================== BANNER ===================== -->
+<div class="banner" id="bannerNormal">
+  <div class="banner-inner">
+    <span class="dot"></span>
+    <span>最近更新：<b>2026-08-14 08:00</b>，本次新增 <b>12</b> 条资讯，整合自 <b>20</b> 个信息源</span>
+    <a class="link" href="#" onclick="toast('已滚动到最新资讯');return false;">查看最新 →</a>
+  </div>
+</div>
+<div class="banner" id="bannerUpdating" style="display:none">
+  <div class="banner-inner" style="color:#92400e">
+    <span class="dot"></span>
+    <span><b>正在更新中…</b> 请稍候，本次更新约需 2-3 分钟</span>
+    <div class="bar-wrap"><div class="bar" id="bannerBar" style="width:0%"></div></div>
+    <span style="font-size:12px" id="bannerPct">0%</span>
+  </div>
+</div>
+
+<!-- ===================== LIST PAGE ===================== -->
+<div id="pageList">
+  <div class="layout">
+    <aside class="sidebar">
+      <div class="src-stats">
+        <div class="sec-title">信息源状态</div>
+        <span class="num">20</span>
+        个数据源在线 <span class="ok">● 全部正常</span>
+        <div style="font-size:11px;color:var(--text3);margin-top:4px">每 12h 自动采集 · 可配置</div>
+      </div>
+      <div class="filter-group">
+        <div class="sec-title">资讯分类</div>
+        <button class="f-item active" onclick="filterBy(this,'全部')">全部 <span class="count">52</span></button>
+        <button class="f-item" onclick="filterBy(this,'模型发布')">模型发布 <span class="count">13</span></button>
+        <button class="f-item" onclick="filterBy(this,'产品动态')">产品动态 <span class="count">11</span></button>
+        <button class="f-item" onclick="filterBy(this,'论文前沿')">论文前沿 <span class="count">10</span></button>
+        <button class="f-item" onclick="filterBy(this,'开源项目')">开源项目 <span class="count">8</span></button>
+        <button class="f-item" onclick="filterBy(this,'行业动态')">行业动态 <span class="count">10</span></button>
+      </div>
+      <div class="filter-group">
+        <div class="sec-title">信息来源</div>
+        <button class="f-item" onclick="filterBy(this,'全部来源')">全部来源 (20)</button>
+        <button class="f-item" onclick="toast('来源筛选：机器之心')">机器之心</button>
+        <button class="f-item" onclick="toast('来源筛选：Hacker News')">Hacker News</button>
+        <button class="f-item" onclick="toast('来源筛选：arXiv cs.RO')">arXiv cs.RO 🆕</button>
+        <button class="f-item" onclick="toast('来源筛选：The Robot Report')">The Robot Report 🆕</button>
+        <button class="f-item" onclick="toast('来源筛选：TechCrunch')">TechCrunch</button>
+      </div>
+      <div class="legend">
+        <div class="sec-title">图例</div>
+        <div class="row"><span class="src-tag" style="background:#ecfdf5"><span class="flag" style="background:#10b981"></span>多源整合</span> 2+ 来源交叉验证</div>
+        <div class="row"><span class="hot">🔥 热门</span> 高关注度</div>
+        <div class="row"><span class="src-tag"><span class="flag" style="background:#6366f1"></span>来源</span> 信息来源站点</div>
+      </div>
+    </aside>
+
+    <div class="main">
+      <h1>📡 AI 资讯列表
+        <span class="refresh-time">🕐 最近更新：2026-08-14 08:00</span>
+      </h1>
+      <p class="sub" id="listSub">AI + 机器人领域高价值信息聚合 · 自动去重整合 · 20 个信息源</p>
+      <div id="cardList"></div>
+      <button class="load-more" onclick="toast('已加载全部 52 条资讯')">加载更多…</button>
+    </div>
+  </div>
+</div>
+
+<!-- ===================== DETAIL PAGE ===================== -->
+<div id="pageDetail" class="page-detail">
+  <div class="detail-layout">
+    <div class="detail-col">
+      <button class="back-btn" onclick="showList()">← 返回列表</button>
+      <article class="detail-main" id="detailMain"></article>
+    </div>
+    <aside class="detail-side" id="detailSide"></aside>
+  </div>
+</div>
+
+<!-- ===================== UPDATE MODAL ===================== -->
+<div class="modal-mask" id="updateModal">
+  <div class="modal">
+    <div class="modal-head">
+      <h2 id="modalTitle">🔄 手动拉取更新</h2>
+      <button class="close" onclick="closeModal()">✕</button>
+    </div>
+    <div class="modal-body" id="modalBody"></div>
+    <div class="modal-foot">
+      <span>任务 ID: <b id="taskId">-</b></span>
+      <span>采集频率: 每 12 小时 · 可配置</span>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<!-- ===================== PROTOTYPE TOOLBAR ===================== -->
+<div class="proto-toolbar">
+  <span class="hint">🖱 高保真交互原型 v2 · 试试右上角「立即更新」</span>
+  <button onclick="showList()">列表页</button>
+  <button onclick="showDetail(0)">详情页</button>
+  <button onclick="startUpdate()">模拟更新</button>
+</div>
+
+<script>
+/* ===================== 20 SOURCES ===================== */
+const SOURCES = [
+  {name:'OpenAI News', cat:'官方', flag:'#111827'},
+  {name:'Google AI Blog', cat:'官方', flag:'#4285f4'},
+  {name:'DeepMind Blog', cat:'官方', flag:'#8b5cf6'},
+  {name:'Hugging Face', cat:'官方', flag:'#f59e0b'},
+  {name:'Meta AI', cat:'官方', flag:'#2563eb'},
+  {name:'Microsoft Research', cat:'官方', flag:'#0ea5e9'},
+  {name:'Hacker News AI', cat:'海外媒体', flag:'#f97316'},
+  {name:'TechCrunch AI', cat:'海外媒体', flag:'#ef4444'},
+  {name:'The Verge AI', cat:'海外媒体', flag:'#14b8a6'},
+  {name:'Ars Technica AI', cat:'海外媒体', flag:'#334155'},
+  {name:'MIT Tech Review', cat:'海外媒体', flag:'#dc2626'},
+  {name:'VentureBeat AI', cat:'海外媒体', flag:'#7c3aed'},
+  {name:'MarkTechPost', cat:'海外媒体', flag:'#0891b2'},
+  {name:'Simon Willison', cat:'海外媒体', flag:'#64748b'},
+  {name:'arXiv cs.AI', cat:'论文', flag:'#8b5cf6'},
+  {name:'arXiv cs.CL', cat:'论文', flag:'#7c3aed'},
+  {name:'arXiv cs.LG', cat:'论文', flag:'#6d28d9'},
+  {name:'arXiv cs.RO 🆕', cat:'论文/机器人', flag:'#db2777'},
+  {name:'arXiv cs.CV 🆕', cat:'论文/具身', flag:'#e11d48'},
+  {name:'机器之心', cat:'中文', flag:'#059669'},
+  {name:'InfoQ 中文', cat:'中文', flag:'#0d9488'},
+  {name:'36kr', cat:'中文', flag:'#f59e0b'},
+  {name:'The Robot Report 🆕', cat:'机器人', flag:'#f43f5e'},
+  {name:'Robotics & Auto News 🆕', cat:'机器人', flag:'#fb7185'},
+  {name:'The Decoder 🆕', cat:'机器人/硬件', flag:'#475569'}
+];
+
+/* ===================== ARTICLES ===================== */
+const ARTICLES = [
+  {
+    id: 1, cat: '模型发布', catClass: '', hot: true, multi: true,
+    title: 'DeepSeek 发布新一代推理模型，数学推理能力刷新 SOTA 纪录',
+    summary: 'DeepSeek 最新推理模型在 MATH-500、AIME 2026 等基准上超越 GPT-5 与 Claude，推理效率提升 40%，API 价格仅为同类产品的 1/10，引发开发者社区热议。',
+    time: '2 小时前', date: '2026-08-14 07:45',
+    sources: [
+      {name:'机器之心', flag:'#059669', title:'DeepSeek 推理模型全面评测：数学能力登顶', time:'07:30'},
+      {name:'Hacker News', flag:'#f97316', title:'DeepSeek new reasoning model tops math benchmarks', time:'06:50'},
+      {name:'OpenAI News', flag:'#111827', title:'(对比视角) 最新推理模型格局分析', time:'06:30'}
+    ],
+    terms: [
+      {name:'SOTA', en:'State-of-the-Art', diff:'easy', exp:'指某个任务上目前表现最好的技术水平。可以理解为"目前世界纪录保持者"。', analogy:'就像奥运会游泳纪录，SOTA 就是当前最新纪录，谁打破它谁就是新的 SOTA。'},
+      {name:'推理模型', en:'Reasoning Model', diff:'medium', exp:'能像人一样分步骤思考的 AI 模型，回答复杂问题时先"想清楚"再回答，数学和逻辑题表现更好。', analogy:'普通模型像脱口而出，推理模型像先在草稿纸上演算一遍再给答案。'},
+      {name:'MATH-500', en:'', diff:'easy', exp:'一个专门用来测试 AI 数学能力的题库，包含 500 道高中到竞赛水平的数学题。', analogy:'相当于 AI 的"数学期末考试卷"，分数高代表数学好。'},
+      {name:'AIME', en:'American Invitational Mathematics Examination', diff:'hard', exp:'美国数学邀请赛，题目难度高，是衡量 AI 高级数学推理能力的重要基准。', analogy:'AI 界公认的"奥数选拔赛"，能考高分说明推理能力很强。'},
+      {name:'强化学习', en:'Reinforcement Learning (RL)', diff:'medium', exp:'让 AI 通过"试错+奖励"学习的技术：做对了给奖励，做错了不给，逐步优化行为。', analogy:'像训练小狗握手：做对了给零食，几次下来它就学会了。'},
+      {name:'过程监督', en:'Process Supervision', diff:'hard', exp:'在 AI 解题的每一步都检查对不对（而不是只看最终答案），能显著减少逻辑错误。', analogy:'像老师批改作业时检查每一步推导，而不是只对最终答案打勾。'}
+    ],
+    diagram: {
+      title: '推理模型工作原理（分步思考示意）',
+      steps: [
+        ['输入问题','"鸡兔同笼，头35只，脚94只，各几只？"'],
+        ['Step 1 理解','识别题目类型：二元一次方程'],
+        ['Step 2 建模','设鸡 x、兔 y，列方程组'],
+        ['Step 3 演算','解方程：x+y=35, 2x+4y=94'],
+        ['Step 4 验证','代入检验，输出答案']
+      ],
+      note: '推理模型在每一步都进行"过程监督"验证，比直接给答案更可靠'
+    },
+    prompt: `【详情页概述 Prompt v2.0】你是一位 AI 领域资深产品与技术顾问。请基于以下多来源整合的原始材料，生成一篇有深度、有洞察的资讯解读。\n\n一、内容结构（按序输出）：\n1. 【背景概述】为什么这件事重要？放在行业时间线中定位（100-150字）\n2. 【核心要点】3-5 条事实性要点，每条 1 句，按重要性排序\n3. 【展开讲解】选择 1-2 个核心概念做"由浅入深"展开：先大白话定义 → 再技术原理 → 最后类比说明（200-300字）\n4. 【工作原理/逻辑图】用文本描述适合画成流程图的步骤（供前端渲染逻辑图例）\n5. 【影响分析】分三层：对用户 / 对产品经理 / 对行业，各 1-2 条\n6. 【风险与局限】客观指出不确定性（如有）\n\n二、写作要求：\n- 语言通俗但有深度，让非技术 PM 能看懂技术原理\n- 每个专业术语首次出现时标注（术语名），由概念解释模块自动提取\n- 严禁夸大，不确定处明确标注"目前尚无公开信息"\n- 尊重多源信息，交叉验证的内容标注"多源确认"，单源内容标注"单源报道"\n\n三、输入材料：\n{multi_source_content}`,
+    body: `
+      <h2>背景概述</h2>
+      <p>2026 年 8 月 14 日凌晨，DeepSeek 发布新一代推理模型。这是继年初迭代后最重要的升级，标志着国产推理模型在数学与代码能力上首次全面超越海外旗舰（多源确认）。<span style="color:#059669;font-size:12px">🔗 多源确认 · 3 来源交叉验证</span></p>
+      <div class="callout">💡 <b>产品视角</b>：数学/代码类 AI 产品（教育、编程助手、数据分析）的体验天花板被显著抬高，且成本下降 90%。</div>
+      <h2>核心要点</h2>
+      <ul>
+        <li><mark onclick="highlightTerm('SOTA')">SOTA</mark> 级数学能力：<mark onclick="highlightTerm('MATH-500')">MATH-500</mark> 96.2 分、<mark onclick="highlightTerm('AIME')">AIME</mark> 89.5 分，均创历史新高</li>
+        <li>推理效率提升 40%：同等答案 token 消耗更少、响应更快</li>
+        <li>API 价格降至同类旗舰的 1/10，复杂 Agent 应用变得经济可行</li>
+        <li>上下文扩展至 256K，支持超长文档处理</li>
+      </ul>
+      <h2>展开讲解：推理模型为什么"变聪明"了？</h2>
+      <p>传统模型是"一步到答案"——看到问题直接生成回答，遇到复杂逻辑容易出错。新一代推理模型引入了<mark onclick="highlightTerm('过程监督')">过程监督</mark>的<mark onclick="highlightTerm('强化学习')">强化学习</mark>训练：在训练时，模型不仅要给出最终答案，还要学会"分步演算"，而每一步都会被检查是否正确。</p>
+      <p>打个比方：普通模型像脱口秀演员即兴发挥，推理模型像数学家先在草稿纸上完整推导、验证无误后才公布答案。代价是响应时间稍长，但复杂任务正确率大幅提升——这正是它数学登顶的原因。</p>
+      <div class="diagram" id="diagramArea"><div class="d-title"><span class="em">🧩</span> 逻辑图例 · ${''}</div></div>
+      <div class="callout deep">🔍 <b>技术深挖</b>：该模型还采用改进的 RL 训练策略，通过"自博弈"让模型学会发现自己的推理漏洞并主动修正，这是区别于上一代的关键。</div>
+      <h2>影响分析</h2>
+      <ul>
+        <li><b>对用户</b>：复杂的数学解题、代码生成、数据分析类需求可以更便宜、更准确地交给 AI</li>
+        <li><b>对产品经理</b>：AI 教育、编程助手类产品体验上限被抬高；推理成本下降使"深度分析"类功能可规模化</li>
+        <li><b>对行业</b>：价格战升级，中小团队也能用上顶级推理能力；闭源 vs 开源格局或生变（单源报道）</li>
+      </ul>
+      <h2>风险与局限</h2>
+      <ul>
+        <li>推理模型响应速度偏慢，实时聊天场景需搭配快速模型（架构建议）</li>
+        <li>基准测试与真实场景存在差距，需关注第三方独立评测</li>
+        <li>目前尚无公开的完整技术报告（单源报道）</li>
+      </ul>`
+  },
+  {
+    id: 2, cat: '论文前沿', catClass: 'blue', hot: true, multi: false,
+    title: '新型 RAG 框架发布：动态知识路由使检索准确率提升 30%',
+    summary: '斯坦福团队开源 RAG 增强框架 RAG-Router，通过动态知识路由机制让检索准确率提升 30%，幻觉率下降 45%，发布 24 小时内获 2k+ Star。',
+    time: '3 小时前', date: '2026-08-14 06:30',
+    sources: [
+      {name:'Hacker News', flag:'#f97316', title:'New RAG framework with dynamic knowledge routing', time:'06:20'},
+      {name:'arXiv cs.CL', flag:'#7c3aed', title:'RAG-Router: Dynamic Knowledge Routing for RAG', time:'05:55'}
+    ],
+    terms: [
+      {name:'RAG', en:'Retrieval-Augmented Generation', diff:'easy', exp:'检索增强生成。让 AI 先从知识库中"查资料"再回答，而不是全靠记忆。', analogy:'像开卷考试：先翻书找到答案再作答，比闭卷（全靠记忆）准确率高得多。'},
+      {name:'幻觉率', en:'Hallucination Rate', diff:'medium', exp:'AI 一本正经地胡说八道的比例，即生成不真实内容的概率。', analogy:'像人记错事情还说得特别自信，幻觉率就是这种"自信说错"的发生频率。'},
+      {name:'知识路由', en:'Knowledge Routing', diff:'hard', exp:'根据问题内容自动决定去哪个知识库/索引中检索的技术，像交通指挥中心给查询分配最优路径。', analogy:'像导航 App 根据路况自动选择最快路线，知识路由就是给每个问题选最合适的"资料库"。'},
+      {name:'稠密/稀疏检索', en:'Dense/Sparse Retrieval', diff:'hard', exp:'稠密检索用语义向量找"意思相近"的内容；稀疏检索按关键词精确匹配。两者各有所长，混合使用效果最好。', analogy:'稠密检索像"看意思找人"（朋友推荐），稀疏检索像"按名字找人"（翻通讯录），聪明人会两种都用。'}
+    ],
+    diagram: {
+      title: 'RAG-Router 工作原理（动态知识路由）',
+      steps: [
+        ['用户提问','"我们公司报销流程是什么？"'],
+        ['意图分类','Query-Router 判断问题类型'],
+        ['检索策略选择','稠密/稀疏/混合检索'],
+        ['知识库检索','从多个知识库获取候选内容'],
+        ['置信度校验','置信度低 → 二次检索'],
+        ['生成回答','结合检索内容生成最终答案']
+      ],
+      note: '相比传统 RAG 固定检索路径，RAG-Router 为每个问题动态选择最优路径'
+    },
+    prompt: '',
+    body: `
+      <h2>背景概述</h2>
+      <p>斯坦福大学团队发布 RAG-Router，通过"动态知识路由"解决传统 RAG 在多知识库场景下"检索不准、答非所问"的痛点。这是企业知识库问答走向实用的关键一步（arXiv cs.CL 论文）。</p>
+      <h2>核心要点</h2>
+      <ul>
+        <li>检索准确率提升 30%（multi-hop 问答基准）</li>
+        <li><mark onclick="highlightTerm('幻觉率')">幻觉率</mark>下降 45%</li>
+        <li>支持多知识库动态路由，自动选择最优检索策略</li>
+        <li>GitHub 开源，24h 内 2k+ Star</li>
+      </ul>
+      <h2>展开讲解：为什么"路由"这么关键？</h2>
+      <p>企业知识库往往有几十个文档库：制度库、产品库、客服话术库……传统 <mark onclick="highlightTerm('RAG')">RAG</mark> 要么全部检索（慢且噪声大），要么固定选一个库（容易选错）。RAG-Router 的思路是：先让一个小模型判断"这个问题该问哪个库"，再针对性检索，必要时做<mark onclick="highlightTerm('稠密/稀疏检索')">混合检索</mark>。</p>
+      <div class="diagram" id="diagramArea2"><div class="d-title"><span class="em">🧩</span> 逻辑图例 · ${''}</div></div>
+      <div class="callout">💡 <b>产品视角</b>：如果你在做企业知识库问答、客服机器人，这个框架能把"答非所问"比例显著降低。RAG 类产品正在从"能用"走向"好用"。</div>
+      <h2>影响分析</h2>
+      <ul>
+        <li><b>企业知识库产品</b>：多文档、多系统场景问答准确性大幅提升</li>
+        <li><b>客服机器人</b>：减少错误回答引发的客诉</li>
+        <li><b>Agent 应用</b>：工具调用前的知识检索更精准，整体链路更可靠</li>
+      </ul>`
+  },
+  {
+    id: 3, cat: '产品动态', catClass: 'green', hot: true, multi: true,
+    title: 'Notion AI 推出"团队知识图谱"功能，自动关联项目文档',
+    summary: 'Notion AI 发布团队知识图谱，自动从项目文档抽取实体关系形成可视化图谱，帮助团队快速定位关联信息，已开始灰度测试。',
+    time: '4 小时前', date: '2026-08-14 05:20',
+    sources: [
+      {name:'TechCrunch', flag:'#ef4444', title:'Notion introduces AI-powered knowledge graph for teams', time:'04:40'},
+      {name:'The Verge AI', flag:'#14b8a6', title:'Notion AI knowledge graph hands-on', time:'04:10'}
+    ],
+    terms: [
+      {name:'知识图谱', en:'Knowledge Graph', diff:'medium', exp:'把信息组织成"实体-关系-实体"的网络结构，能展示事物之间的关联。', analogy:'像一张关系网：A 是 B 的上级、B 参与了 C 项目、C 关联 D 客户，一眼看清全局关系。'},
+      {name:'灰度测试', en:'Beta / Canary', diff:'easy', exp:'先让一小部分用户使用新功能，收集反馈、验证稳定性后，再逐步向所有用户开放。', analogy:'像餐厅先试营业几天，听听第一批客人的意见再正式开业。'},
+      {name:'实体抽取', en:'Entity Extraction', diff:'hard', exp:'从文本中自动识别出人名、公司、产品、项目等"实体"及其关系，是知识图谱构建的核心步骤。', analogy:'像从一篇文章里自动划出"谁、在哪个公司、做了什么项目"，然后把这些关系连成网。'}
+    ],
+    diagram: { title:'', steps: [], note: '' },
+    prompt: '',
+    body: `
+      <h2>背景概述</h2>
+      <p>Notion AI 推出"团队知识图谱"，将文档管理从"文件夹树"推向"关系网络"。这是知识管理类产品的标志性升级（多源确认）。</p>
+      <h2>核心要点</h2>
+      <ul>
+        <li>自动从文档抽取<mark onclick="highlightTerm('实体抽取')">实体</mark>与关系</li>
+        <li>形成可视化<mark onclick="highlightTerm('知识图谱')">知识图谱</mark>，支持缩放浏览</li>
+        <li>搜索升级：不仅匹配关键词，还能找到"相关的人、事、物"</li>
+        <li>已开始<mark onclick="highlightTerm('灰度测试')">灰度测试</mark></li>
+      </ul>
+      <h2>展开讲解：知识图谱能解决什么？</h2>
+      <p>传统文档系统最大的问题是"找不到关联"——你知道有个人负责某项目，但不知道他跟哪些文档、哪些客户相关。知识图谱把"人-项目-文档-客户"连成网络，让隐性关系显性化。</p>
+      <div class="callout">💡 <b>产品视角</b>：知识管理产品正在从"存储工具"向"关系引擎"进化。做文档/知识库/Wiki 类产品的团队，这是重要的竞品动向，需要评估跟进成本。</div>
+      <h2>影响分析</h2>
+      <ul>
+        <li><b>新员工入职</b>：找资料、认人、理解项目关系的效率有望大幅提升</li>
+        <li><b>竞争压力</b>：飞书、Confluence、语雀等需要跟进</li>
+        <li><b>数据隐私</b>：自动抽取实体涉及文档内容分析，需关注合规</li>
+      </ul>`
+  },
+  {
+    id: 4, cat: '开源项目', catClass: 'violet', hot: false, multi: false,
+    title: '开源多模态 Agent 框架发布：一句话生成完整 Web 应用',
+    summary: 'AgentForge 支持自然语言驱动生成完整 Web 应用，集成代码执行沙箱与自动部署，上线首日获得 3.5k Star。',
+    time: '6 小时前', date: '2026-08-14 03:10',
+    sources: [
+      {name:'Hacker News', flag:'#f97316', title:'AgentForge: Build full web apps with natural language', time:'03:00'}
+    ],
+    terms: [
+      {name:'多模态', en:'Multimodal', diff:'medium', exp:'能同时处理文字、图片、声音等多种类型信息的 AI 能力。', analogy:'像一个人既会看图纸、又会听汇报、还能读文字，比只会看文字的人能力更全面。'},
+      {name:'Agent', en:'AI Agent', diff:'easy', exp:'能自主完成任务的 AI 程序，不只是回答问题，而是像员工一样"干活"。', analogy:'像雇了一个实习生：你交代任务，它自己拆解、执行、交付结果，遇到问题还会问你。'},
+      {name:'沙箱', en:'Sandbox', diff:'hard', exp:'隔离的、安全的运行环境，让 AI 生成的代码在里面试运行，不会影响真实系统。', analogy:'像练车场：新手司机在封闭场地练习，不会撞到真马路上的车。'}
+    ],
+    diagram: { title:'', steps: [], note: '' },
+    prompt: '',
+    body: `
+      <h2>背景概述</h2>
+      <p>AgentForge 主打"自然语言 → 完整 Web 应用"的一站式开发体验，支持<mark onclick="highlightTerm('多模态')">多模态</mark>输入（文字/草图/截图），直击"开发门槛"这个最大痛点。</p>
+      <h2>核心要点</h2>
+      <ul>
+        <li>一句话描述 → 生成前端 + 后端 + 数据库 Schema</li>
+        <li>集成<mark onclick="highlightTerm('沙箱')">沙箱</mark>代码执行环境，自动运行测试</li>
+        <li>一键部署到主流云平台</li>
+        <li>首日 3.5k Star，社区活跃</li>
+      </ul>
+      <h2>展开讲解：为什么 Agent 能"写完整应用"？</h2>
+      <p>关键在"任务拆解"：Agent 不像传统工具那样一次生成一个文件，而是先把需求拆成"前端页面、后端接口、数据库表"等子任务，再逐个实现、测试、串联。这依赖大模型的多步规划能力（planning）+ 工具调用能力（tool use）。</p>
+      <div class="callout">💡 <b>产品视角</b>：这类工具正在把"开发门槛"拉低到产品经理也能直接上手做 MVP。做低代码/无代码平台的团队需要高度关注——它们可能被 AI 原生方案替代。</div>`
+  },
+  {
+    id: 5, cat: '机器人/具身智能', catClass: 'pink', hot: true, multi: true, new: true,
+    title: '宇树科技发布新一代人形机器人 G2：灵巧手自由度突破 20+',
+    summary: '宇树科技 G2 人形机器人发布，灵巧手自由度突破 20+，支持精细物体操作，量产成本下降 30%，预计 Q4 交付（多源确认）。',
+    time: '5 小时前', date: '2026-08-14 04:30',
+    sources: [
+      {name:'The Robot Report', flag:'#f43f5e', title:'Unitree unveils G2 humanoid with 20+ DOF dexterous hands', time:'04:20'},
+      {name:'机器之心', flag:'#059669', title:'宇树 G2 发布：人形机器人进入"手部精细化"阶段', time:'04:00'},
+      {name:'arXiv cs.RO', flag:'#db2777', title:'(相关) 灵巧操作 VLA 模型新进展', time:'03:30'}
+    ],
+    terms: [
+      {name:'具身智能', en:'Embodied Intelligence', diff:'medium', exp:'让 AI 拥有"身体"（机器人），通过感知+行动与世界互动，而不只是聊天。', analogy:'像从"纸上谈兵"变成"真刀真枪干活"——AI 不再只是说，而是能动手做。'},
+      {name:'人形机器人', en:'Humanoid Robot', diff:'easy', exp:'外形像人的机器人，有头、躯干、四肢，能适应为人类设计的环境。', analogy:'像电影里的机器人管家，外形模仿人类，所以能直接用人类的工具、走人类的路。'},
+      {name:'自由度', en:'Degrees of Freedom (DOF)', diff:'medium', exp:'机器人关节能独立运动的轴数，自由度越高，动作越灵活精细。', analogy:'像手指关节数量：5 根手指的自由度远高于 1 根手指，能做出更精细的动作。'},
+      {name:'VLA 模型', en:'Vision-Language-Action Model', diff:'hard', exp:'把"看（视觉）+ 理解（语言）+ 行动（动作）"融合的模型，是具身智能的核心大脑。', analogy:'像人类"看到杯子→理解"接水"→伸手去拿"的一体化反应，VLA 把这套流程做成一个模型。'}
+    ],
+    diagram: {
+      title: '具身智能核心链路（感知 → 决策 → 行动）',
+      steps: [
+        ['环境感知','摄像头/激光雷达采集视觉数据'],
+        ['语言理解','VLA 模型理解任务指令'],
+        ['决策规划','生成操作路径（抓取/移动）'],
+        ['运动控制','灵巧手+关节电机执行动作'],
+        ['反馈学习','执行结果反馈，持续优化']
+      ],
+      note: 'VLA 模型将「看-理解-动」融合为端到端学习，是具身智能的核心技术'
+    },
+    prompt: '',
+    body: `
+      <h2>背景概述</h2>
+      <p>宇树科技发布新一代人形机器人 G2，最核心的突破在<mark onclick="highlightTerm('自由度')">自由度</mark>高达 20+ 的灵巧手——这意味着机器人能完成穿针引线级别的精细操作（多源确认）。</p>
+      <h2>核心要点</h2>
+      <ul>
+        <li>灵巧手自由度 20+，支持精细物体操作（拧螺丝、拿鸡蛋）</li>
+        <li>量产成本下降 30%，单台价格进入"可商用"区间</li>
+        <li>预计 Q4 交付，已获多家制造企业意向订单（单源报道）</li>
+        <li>配套升级<mark onclick="highlightTerm('VLA 模型')">VLA 模型</mark>，手眼协调能力大幅提升</li>
+      </ul>
+      <h2>展开讲解：为什么"灵巧手"是分水岭？</h2>
+      <p><mark onclick="highlightTerm('人形机器人')">人形机器人</mark>过去最大的短板是"手笨"——能走能看，但抓不稳、放不准。灵巧手自由度突破 20+ 意味着它开始能做精细化操作，这是从"展示型"走向"实用型"的分水岭。<mark onclick="highlightTerm('具身智能')">具身智能</mark>的关键就在这里：机器人在真实世界干活，靠的不是更大的算力，而是更精细的"身体控制能力"。</p>
+      <div class="diagram" id="diagramArea5"><div class="d-title"><span class="em">🧩</span> 逻辑图例 · ${''}</div></div>
+      <div class="callout">💡 <b>产品视角</b>：关注两个方向——① 制造业场景（分拣、装配）的 ROI 拐点是否到来；② 灵巧手供应链（电机、传感器、减速器）的投资机会。</div>
+      <h2>影响分析</h2>
+      <ul>
+        <li><b>制造业</b>：精细操作类岗位（3C 装配、医疗耗材）最先被替代</li>
+        <li><b>服务场景</b>：家庭服务、养老护理仍是远期目标，短期难落地</li>
+        <li><b>行业</b>：中国具身智能赛道融资加速，估值持续走高</li>
+      </ul>
+      <h2>风险与局限</h2>
+      <ul>
+        <li>量产良率与稳定性待验证（单源报道）</li>
+        <li>软件（VLA 模型泛化能力）仍是主要瓶颈，硬件只是基础</li>
+      </ul>`
+  },
+  {
+    id: 6, cat: '行业动态', catClass: 'amber', hot: false, multi: true,
+    title: '欧盟 AI 法案进入执行阶段，对生成式 AI 提出透明度要求',
+    summary: '欧盟《AI 法案》关键条款开始执行，要求生成式 AI 标注 AI 生成内容、公开训练数据摘要，违规最高罚全球营收 7%。',
+    time: '8 小时前', date: '2026-08-14 01:00',
+    sources: [
+      {name:'TechCrunch', flag:'#ef4444', title:'EU AI Act enters enforcement phase with transparency rules', time:'00:40'},
+      {name:'The Verge AI', flag:'#14b8a6', title:'EU AI Act: what the new transparency rules mean', time:'00:20'}
+    ],
+    terms: [
+      {name:'AI 法案', en:'EU AI Act', diff:'medium', exp:'欧盟制定的全球首部全面监管 AI 的法律，按风险等级对 AI 应用进行分类管理。', analogy:'像食品安全法：高风险食品要严格检验，低风险食品只需贴标签，AI 也是按风险分级监管。'},
+      {name:'透明度要求', en:'Transparency Obligation', diff:'medium', exp:'要求 AI 产品必须告知用户"这是 AI 生成的"，并公开训练数据来源。', analogy:'像食品必须标注"是否含转基因"，AI 内容必须标注"这是 AI 生成的"。'}
+    ],
+    diagram: { title:'', steps: [], note: '' },
+    prompt: '',
+    body: `
+      <h2>背景概述</h2>
+      <p>欧盟《AI 法案》第一批关键条款进入执行阶段，主要针对通用 AI 模型（GPAI）的透明度义务。</p>
+      <h2>核心要点</h2>
+      <ul>
+        <li>AI 生成内容必须添加显式水印/标注</li>
+        <li>模型开发者需公开训练数据摘要（版权合规）</li>
+        <li>违规处罚最高可达全球年营收 7%</li>
+        <li>面向欧盟市场的 AI 产品需立即合规</li>
+      </ul>
+      <div class="callout warn">⚠️ <b>合规提醒</b>：如果产品面向欧盟用户，需要在下个迭代中加入 AI 内容标注与水印能力，评估合规成本。</div>`
+  }
+];
+
+/* ===================== RENDER: LIST ===================== */
+function renderCards(data){
+  const box = document.getElementById('cardList');
+  box.innerHTML = data.map(a => `
+    <div class="card" onclick="showDetail(${ARTICLES.indexOf(a)})">
+      <div class="card-top">
+        <span class="cat ${a.catClass}">${a.cat}</span>
+        ${a.multi ? '<span class="cat multi-src">🔗 多源整合 · '+a.sources.length+' 来源</span>' : ''}
+        ${a.hot ? '<span class="hot">🔥 热门</span>' : ''}
+        ${a.new ? '<span class="cat" style="background:#fce7f3;color:#be185d">🆕 新源覆盖</span>' : ''}
+      </div>
+      <h3>${a.title}</h3>
+      <p class="summary">${a.summary}</p>
+      <div class="card-bottom">
+        <span class="time">🕐 ${a.time}</span>
+        ${a.sources.map(s=>`<span class="src-tag"><span class="flag" style="background:${s.flag}"></span>${s.name}</span>`).join('')}
+        <span style="margin-left:auto;color:var(--primary);font-size:12px;font-weight:600">阅读 →</span>
+      </div>
+    </div>`).join('');
+}
+
+function onSearch(val){
+  const q = val.toLowerCase();
+  if(!q) return renderCards(ARTICLES);
+  const res = ARTICLES.filter(a => (a.title + a.summary + a.cat).toLowerCase().includes(q));
+  renderCards(res);
+  document.getElementById('listSub').textContent = `搜索"${val}"：找到 ${res.length} 条相关资讯`;
+}
+function filterBy(btn, cat){
+  document.querySelectorAll('.f-item').forEach(b=>b.classList.remove('active'));
+  btn.classList.add('active');
+  if(cat === '全部' || cat === '全部来源') return renderCards(ARTICLES);
+  const res = ARTICLES.filter(a => a.cat === cat);
+  renderCards(res);
+  document.getElementById('listSub').textContent = `分类"${cat}"：${res.length} 条资讯`;
+}
+
+/* ===================== RENDER: DETAIL ===================== */
+function showDetail(idx){
+  const a = ARTICLES[idx];
+  document.getElementById('pageList').style.display = 'none';
+  document.getElementById('pageDetail').style.display = 'block';
+
+  let bodyHtml = a.body;
+  // append logic diagram before sources (robust injection)
+  let diagramHtml = '';
+  if(a.diagram && a.diagram.steps.length){
+    const rows = [];
+    const steps = a.diagram.steps;
+    for(let i=0;i<steps.length;i+=3){
+      const row = steps.slice(i,i+3).map((s,idx)=>{
+        const kind = idx===0?'': (idx===2?' alt':'');
+        return `<div class="flow-node${kind}">${s[0]}<div class="flow-label">${s[1]}</div></div>`;
+      }).join('<div class="flow-arrow horiz">➜</div>');
+      rows.push(`<div class="flow-row">${row}</div>`);
+      if(i+3<steps.length) rows.push('<div class="flow-arrow">⬇</div>');
+    }
+    diagramHtml = `
+      <div class="diagram">
+        <div class="d-title"><span class="em">🧩</span> 逻辑图例 · ${a.diagram.title}</div>
+        <div class="flow">${rows.join('')}</div>
+        <div style="font-size:11.5px;color:var(--text3);margin-top:12px;text-align:center">${a.diagram.note}</div>
+      </div>`;
+  }
+  bodyHtml = bodyHtml.replace(/<div class="diagram" id="diagramArea\d*"><div class="d-title"><span class="em">🧩<\/span> 逻辑图例 · <\/div><\/div>/g, diagramHtml);
+
+  document.getElementById('detailMain').innerHTML = `
+    <h1>${a.title}</h1>
+    <div class="detail-meta">
+      <span>🕐 ${a.date} 更新</span>
+      <span>📂 ${a.cat}</span>
+      ${a.multi ? '<span class="cat multi-src">🔗 多源整合（'+a.sources.length+' 个来源交叉验证）</span>' : ''}
+      ${a.hot ? '<span class="hot">🔥 热门</span>' : ''}
+    </div>
+    <div class="article-body">${bodyHtml}</div>
+    ${a.prompt ? `
+    <div class="prompt-panel">
+      <div class="p-head" onclick="togglePrompt(this)"><span class="arrow">▶</span> 📝 查看本页 AI 生成 Prompt（v2.0 详情概述）</div>
+      <div class="p-body">${a.prompt}</div>
+    </div>` : ''}
+    <div class="sources">
+      <h3>📎 原始信息来源（${a.sources.length}）</h3>
+      ${a.sources.map(s=>`
+        <a class="src-link" href="#" onclick="toast('【模拟跳转】前往 ${s.name}');return false;">
+          <span class="site">${s.name}</span><span>${s.title}</span>
+          <span class="time">${s.time}</span>
+        </a>`).join('')}
+      <p style="font-size:12px;color:var(--text3);margin-top:10px">* 原型演示：真实版本将新窗口打开原始文章 · 多源整合条目 AI 已交叉验证</p>
+    </div>`;
+
+  // Side
+  document.getElementById('detailSide').innerHTML = `
+    <div class="panel">
+      <h3><span class="em">📖</span> 专业概念解释 <span style="font-size:11px;color:var(--text3);font-weight:400">(自动识别)</span></h3>
+      ${a.terms.map((t,i)=>`
+        <div class="term-card" id="term-${i}">
+          <div class="term-name">${t.name} <span class="en">${t.en||''}</span>
+            <span class="diff ${t.diff}">${t.diff==='easy'?'易':t.diff==='medium'?'中':'难'}</span>
+          </div>
+          <div class="exp">${t.exp}</div>
+          <div class="analogy"><b>🎯 类比</b>：${t.analogy}</div>
+        </div>`).join('')}
+    </div>
+    <div class="panel agent-box">
+      <h3><span class="em">🤖</span> 向 AI Agent 提问</h3>
+      <div class="chat-msgs" id="chatMsgs"></div>
+      <div class="chat-input">
+        <input id="chatInput" placeholder="问个问题，例如：这对我的产品有什么影响？" onkeydown="if(event.key==='Enter')sendChat()">
+        <button onclick="sendChat()">发送</button>
+      </div>
+      <p style="font-size:11px;color:var(--text3);margin-top:8px">💬 基于当前资讯回答 · V1 由 DeepSeek Flash 驱动</p>
+    </div>`;
+  window.scrollTo({top:0,behavior:'smooth'});
+  resetChat();
+}
+
+function togglePrompt(el){
+  const body = el.nextElementSibling;
+  body.classList.toggle('show');
+  el.classList.toggle('open');
+}
+
+function showList(){
+  document.getElementById('pageDetail').style.display = 'none';
+  document.getElementById('pageList').style.display = 'block';
+  renderCards(ARTICLES);
+  document.getElementById('listSub').textContent = 'AI + 机器人领域高价值信息聚合 · 自动去重整合 · 20 个信息源';
+  window.scrollTo({top:0,behavior:'smooth'});
+}
+
+/* ====== Term highlight ====== */
+function highlightTerm(name){
+  const cards = document.querySelectorAll('.term-card');
+  cards.forEach(c=>{
+    const isTarget = c.querySelector('.term-name').textContent.includes(name);
+    c.classList.toggle('highlight', isTarget);
+    if(isTarget) c.scrollIntoView({behavior:'smooth', block:'center'});
+  });
+  if(![...cards].some(c=>c.classList.contains('highlight'))){
+    toast(`「${name}」已加粗显示在正文中（概念面板 V2 自动生成）`);
+  }
+}
+
+/* ====== Agent chat ====== */
+const agentReplies = {
+  'default': '好的，我基于这篇资讯来分析：\n\n1️⃣ <b>核心价值</b>：这条信息意味着相关技术/产品在某个关键维度取得了突破，值得关注。\n\n2️⃣ <b>产品影响</b>：如果你是做相关产品的 PM，建议评估是否跟进；如果不是，建议先收藏。\n\n3️⃣ <b>建议动作</b>：可以结合自身业务场景，看这项进展是否能解决你当前的用户痛点。\n\n你可以继续追问，比如"它的技术难点是什么？"或"竞品有没有类似动作？"',
+  '影响': '从产品视角看，影响可以拆成三层：\n\n📌 <b>对用户</b>：相关能力的使用门槛/成本在下降，用户可以更便宜、更容易地用上这个能力。\n\n📌 <b>对产品</b>：如果你在做的产品与这条资讯相关，你有了新的技术选项；如果直接竞争，需要评估差异化。\n\n📌 <b>对行业</b>：头部玩家跟进会加速，价格和体验的军备竞赛会持续。\n\n建议你用一个简单的"影响×概率"矩阵评估：对你目标用户的影响有多大 × 发生的概率有多高。'
+};
+function sendChat(){
+  const input = document.getElementById('chatInput');
+  const q = input.value.trim();
+  if(!q) return;
+  const box = document.getElementById('chatMsgs');
+  box.insertAdjacentHTML('beforeend', `<div class="msg user">${q.replace(/</g,'&lt;')}</div>`);
+  input.value = '';
+  box.scrollTop = box.scrollHeight;
+  box.insertAdjacentHTML('beforeend', `<div class="typing" id="typing"><span></span><span></span><span></span></div>`);
+  box.scrollTop = box.scrollHeight;
+  setTimeout(()=>{
+    document.getElementById('typing')?.remove();
+    const reply = q.includes('影响') ? agentReplies['影响'] : agentReplies['default'];
+    box.insertAdjacentHTML('beforeend', `
+      <div class="msg agent"><span class="who">🤖 AI Agent</span>${reply}
+      <span class="suggest">💡 追问推荐：<a onclick="quickAsk('这个技术的实现难点是什么？')">技术难点</a> · <a onclick="quickAsk('竞品有类似动作吗？')">竞品对比</a></span>
+      </div>`);
+    box.scrollTop = box.scrollHeight;
+  }, 900);
+}
+function quickAsk(q){ document.getElementById('chatInput').value = q; sendChat(); }
+function resetChat(){
+  const box = document.getElementById('chatMsgs');
+  if(box) box.innerHTML = `
+    <div class="msg agent"><span class="who">🤖 AI Agent</span>你好！我是你的 AI 解读助手，可以基于这篇资讯回答任何问题。比如：\n\n• 这项技术/事件对我的产品有什么影响？\n• 里面的专业术语是什么意思？\n• 我应该关注哪些后续进展？</div>`;
+}
+
+/* ====== MANUAL UPDATE (手动拉取更新) ====== */
+const STAGES = [
+  {icon:'🔌', title:'连接数据源', desc:'建立与 20 个信息源的连接，验证可用性'},
+  {icon:'📡', title:'采集原始数据', desc:'从各源拉取最新内容（RSS/API/页面解析）'},
+  {icon:'🤖', title:'AI 去重与整合', desc:'DeepSeek Flash 语义去重 → 多源融合 → 生成标题与摘要'},
+  {icon:'🧠', title:'概念标注与入库', desc:'识别专业术语生成解释，写入数据库'}
+];
+let updateRunning = false;
+
+function startUpdate(){
+  if(updateRunning) return;
+  updateRunning = true;
+  document.getElementById('btnUpdate').innerHTML = '<span class="spin"></span> 更新中…';
+  document.getElementById('btnUpdate').classList.add('running');
+  document.getElementById('bannerNormal').style.display = 'none';
+  document.getElementById('bannerUpdating').style.display = 'block';
+  document.getElementById('taskId').textContent = 'TASK-' + Date.now().toString().slice(-8);
+  document.getElementById('modalTitle').textContent = '🔄 手动拉取更新中…';
+  document.getElementById('modalBody').innerHTML = buildStageHTML();
+  openModal();
+
+  let stageIdx = 0;
+  const durations = [2200, 3200, 4000, 2400];
+  const pctPerStage = [15, 35, 38, 12];
+  const srcPerStage = [5, 12, 4, 4];
+
+  function runStage(i){
+    if(i >= STAGES.length){ finishUpdate(); return; }
+    const s = STAGES[i];
+    document.querySelectorAll('.stage').forEach((el,idx)=>el.classList.toggle('active', idx===i));
+    document.querySelector(`.stage:nth-child(${i+1}) .s-bar i`).style.width = '0%';
+    // animate source chips
+    const chips = document.querySelectorAll(`.stage:nth-child(${i+1}) .src-chip`);
+    let done = 0, prog = 0;
+    const srcInterval = setInterval(()=>{
+      if(done < chips.length && Math.random() > 0.2){
+        chips[done].classList.add('done');
+        done++;
+      }
+      prog += 3 + Math.random()*5;
+      const p = Math.min(100, prog);
+      document.querySelector(`.stage:nth-child(${i+1}) .s-bar i`).style.width = p + '%';
+      updateBannerProgress(pctPerStage.slice(0,i).reduce((a,b)=>a+b,0) + p*pctPerStage[i]/100);
+      if(done >= chips.length && p >= 100){
+        clearInterval(srcInterval);
+        document.querySelector(`.stage:nth-child(${i+1})`).classList.remove('active');
+        document.querySelector(`.stage:nth-child(${i+1})`).classList.add('done');
+        document.querySelector(`.stage:nth-child(${i+1}) .s-icon`).textContent = '✓';
+        setTimeout(()=>runStage(i+1), 400);
+      }
+    }, 80);
+  }
+  runStage(0);
+}
+
+function buildStageHTML(){
+  let html = '<div class="stage-list">';
+  STAGES.forEach((s, i)=>{
+    let srcs = '';
+    if(i === 0){
+      srcs = '<div class="src-grid">' + SOURCES.slice(0,12).map((s2,idx)=>`<div class="src-chip"><span class="flag"></span>${s2.name}</div>`).join('') + '</div>';
+    } else if(i === 1){
+      srcs = '<div class="src-grid">' + SOURCES.slice(12,20).map((s2,idx)=>`<div class="src-chip"><span class="flag"></span>${s2.name}</div>`).join('') + '</div>';
+    } else if(i === 2){
+      srcs = '<div class="s-detail">语义去重: 87 条 → 42 条候选 → 整合 18 条</div>';
+    } else {
+      srcs = '<div class="s-detail">术语识别 46 个 · 概念解释生成 46 条 · 写入 news 表</div>';
+    }
+    html += `<div class="stage">
+      <div class="s-icon">${s.icon}</div>
+      <div class="s-body">
+        <div class="s-title">${s.title}</div>
+        <div class="s-desc">${s.desc}</div>
+        <div class="s-bar"><i style="width:0%"></i></div>
+        ${srcs}
+      </div>
+    </div>`;
+  });
+  html += '</div>';
+  return html;
+}
+
+function updateBannerProgress(p){
+  p = Math.min(100, Math.round(p));
+  document.getElementById('bannerBar').style.width = p + '%';
+  document.getElementById('bannerPct').textContent = p + '%';
+}
+
+function finishUpdate(){
+  updateRunning = false;
+  document.getElementById('btnUpdate').innerHTML = '🔄 立即更新';
+  document.getElementById('btnUpdate').classList.remove('running');
+  document.getElementById('bannerUpdating').style.display = 'none';
+  document.getElementById('bannerNormal').style.display = 'block';
+  document.getElementById('modalTitle').textContent = '✅ 更新完成';
+  const newCount = 8 + Math.floor(Math.random()*7);
+  document.getElementById('modalBody').innerHTML = `
+    <div class="result-box">
+      <div class="big">+${newCount}</div>
+      <div class="label">条新资讯</div>
+      <div class="meta">耗时 0:56 · 整合 20 个信息源 · AI 去重 87 条</div>
+      <div class="btns">
+        <button class="btn btn-primary" onclick="closeModal();toast('已刷新列表，新增 '+${newCount}+' 条')">查看最新资讯</button>
+        <button class="btn btn-ghost" onclick="closeModal()">稍后再说</button>
+      </div>
+    </div>
+    <div style="font-size:12px;color:var(--text2);margin-top:16px">
+      📌 <b>更新摘要</b><br>
+      · 热门话题：人形机器人 G2 发布、DeepSeek 新模型、RAG 框架开源<br>
+      · 失败源：0 / 20（全部正常）<br>
+      · 微信通知：V2 上线后将推送本次更新条数
+    </div>`;
+}
+function openModal(){ document.getElementById('updateModal').classList.add('show'); }
+function closeModal(){ document.getElementById('updateModal').classList.remove('show'); }
+
+/* ====== Toast ====== */
+let toastTimer;
+function toast(msg){
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(()=>t.classList.remove('show'), 2200);
+}
+
+/* ====== Init ====== */
+renderCards(ARTICLES);
+</script>
+</body>
+</html>

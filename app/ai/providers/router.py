@@ -1,24 +1,27 @@
-"""Provider 路由：显式导入两个 Provider 触发注册 + Mock 兜底。
+"""AI Provider 路由 — 按任务类型选择模型（V1 简化版）"""
+from app.ai.base import ProviderRegistry
+from app.ai.providers import DeepSeekProvider, MiniMaxProvider  # noqa: F401 — 导入即注册
 
-踩坑记录：Provider 未注册（缺 __init__.py / 未显式导入）→ 此处统一显式导入。
-"""
-from app.ai.base import ProviderRegistry, TASK_ROUTES
-from app.ai.providers.deepseek import DeepSeekProvider
-from app.ai.providers.minimax import MiniMaxProvider
-from app.ai.providers.mock import MockProvider
+from app.config import load_config
 
-# 显式导入并注册（构造轻量，Key 缺失时 is_available=False 自然回退 Mock）
-ProviderRegistry.register(DeepSeekProvider())
-ProviderRegistry.register(MiniMaxProvider())
-ProviderRegistry.register(MockProvider())
+# 任务 → (首选, 备选)
+TASK_ROUTES = {
+    "summarize":  ("deepseek", "minimax"),
+    "dedup":      ("deepseek", "deepseek"),
+    "concept":    ("deepseek", "deepseek"),
+    "agent_chat": ("minimax", "deepseek"),
+    "title":      ("deepseek", "deepseek"),
+}
 
 
 def get_provider(task: str):
-    """按任务取 provider；不可用自动回退 Mock。"""
-    return ProviderRegistry.get_for_task(task)
-
-
-def configured(task: str) -> bool:
-    """当前任务是否配置了真实模型。"""
-    p = ProviderRegistry.get_for_task(task)
-    return p is not None and p.name != "mock"
+    """获取任务对应的 provider（首选不可用则降级备选）"""
+    cfg = load_config()
+    primary, fallback = TASK_ROUTES.get(task, ("deepseek", "deepseek"))
+    try:
+        return ProviderRegistry.get(primary)
+    except KeyError:
+        try:
+            return ProviderRegistry.get(fallback)
+        except KeyError:
+            raise RuntimeError(f"任务 {task} 无可用模型 provider")

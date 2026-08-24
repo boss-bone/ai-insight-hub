@@ -1,57 +1,56 @@
 {
+  "app": {
+    "name": "AI 洞察站",
+    "host": "0.0.0.0",
+    "port": 8000,
+    "page_size": 20,
+    "max_daily_news": 200
+  },
   "schedule": {
     "enabled": true,
-    "cron": "0 7,22 * * *"
+    "cron": "0 7,22 * * *",
+    "comment": "每天 07:00 / 22:00 采集：避开 DeepSeek 高峰（北京 9-12/14-18）且不贴边界（07:00 距早高峰 2h，22:00 距晚高峰 4h），空闲时段半价"
   },
   "sources": [
-    { "id": "openai", "name": "OpenAI Blog", "type": "rss", "category": "official", "url": "https://openai.com/news/rss.xml", "enabled": true },
-    { "id": "google_ai", "name": "Google AI Blog", "type": "rss", "category": "official", "url": "https://blog.google/technology/ai/rss/", "enabled": true },
-    { "id": "deepmind", "name": "DeepMind Blog", "type": "rss", "category": "official", "url": "https://deepmind.google/blog/rss.xml", "enabled": true },
-    { "id": "huggingface", "name": "Hugging Face Blog", "type": "rss", "category": "official", "url": "https://huggingface.co/blog/feed.xml", "enabled": true },
-    { "id": "meta_ai", "name": "Meta AI Blog", "type": "rss", "category": "official", "url": "https://ai.meta.com/blog/rss/", "enabled": true },
-    { "id": "ms_research", "name": "Microsoft Research", "type": "rss", "category": "official", "url": "https://www.microsoft.com/en-us/research/feed/", "enabled": true },
-
-    { "id": "hn_ai", "name": "Hacker News AI", "type": "rss", "category": "media", "url": "https://hnrss.org/newest?q=AI%20OR%20LLM%20OR%20GPT", "enabled": true },
-    { "id": "techcrunch", "name": "TechCrunch AI", "type": "rss", "category": "media", "url": "https://techcrunch.com/category/artificial-intelligence/feed/", "enabled": true },
-    { "id": "theverge", "name": "The Verge AI", "type": "rss", "category": "media", "url": "https://www.theverge.com/rss/ai-artificial-intelligence/index.xml", "enabled": true },
-    { "id": "arstechnica", "name": "Ars Technica AI", "type": "rss", "category": "media", "url": "https://arstechnica.com/ai/feed/", "enabled": true },
-    { "id": "mitreview", "name": "MIT Technology Review", "type": "rss", "category": "media", "url": "https://www.technologyreview.com/feed/", "enabled": true },
-    { "id": "venturebeat", "name": "VentureBeat AI", "type": "rss", "category": "media", "url": "https://venturebeat.com/category/ai/feed/", "enabled": true },
-    { "id": "marktechpost", "name": "MarkTechPost", "type": "rss", "category": "media", "url": "https://www.marktechpost.com/feed/", "enabled": true },
-    { "id": "simonwillison", "name": "Simon Willison", "type": "rss", "category": "media", "url": "https://simonwillison.net/atom/everything/", "enabled": true },
-    { "id": "tldr", "name": "TLDR AI", "type": "rss", "category": "media", "url": "https://tldr.tech/ai/feed", "enabled": true },
-
-    { "id": "arxiv_ai", "name": "arXiv cs.AI", "type": "rss", "category": "paper", "url": "https://export.arxiv.org/rss/cs.AI", "enabled": true },
-    { "id": "arxiv_cl", "name": "arXiv cs.CL", "type": "rss", "category": "paper", "url": "https://export.arxiv.org/rss/cs.CL", "enabled": true },
-    { "id": "arxiv_lg", "name": "arXiv cs.LG", "type": "rss", "category": "paper", "url": "https://export.arxiv.org/rss/cs.LG", "enabled": true },
-    { "id": "arxiv_ro", "name": "arXiv cs.RO", "type": "rss", "category": "paper", "url": "https://export.arxiv.org/rss/cs.RO", "enabled": true },
-    { "id": "arxiv_cv", "name": "arXiv cs.CV", "type": "rss", "category": "paper", "url": "https://export.arxiv.org/rss/cs.CV", "enabled": true },
-
-    { "id": "jiqizhixin", "name": "机器之心", "type": "rss", "category": "chinese", "url": "https://www.jiqizhixin.com/rss", "enabled": true },
-    { "id": "infoq_cn", "name": "InfoQ 中文", "type": "rss", "category": "chinese", "url": "https://www.infoq.cn/feed", "enabled": true },
-    { "id": "36kr", "name": "36氪", "type": "rss", "category": "chinese", "url": "https://36kr.com/feed", "enabled": true },
-
-    { "id": "robot_report", "name": "The Robot Report", "type": "rss", "category": "robotics", "url": "https://www.therobotreport.com/feed/", "enabled": true },
-    { "id": "robotics_news", "name": "Robotics & Automation News", "type": "rss", "category": "robotics", "url": "https://roboticsandautomationnews.com/feed/", "enabled": true },
-    { "id": "the_decoder", "name": "The Decoder", "type": "rss", "category": "robotics", "url": "https://the-decoder.com/feed/", "enabled": true },
-
-    { "id": "aie_report", "name": "AIE 2026 Q1 报告", "type": "pdf", "category": "report", "url": "https://example.com/aie-2026-q1.pdf", "enabled": false, "note": "一次性 PDF 报告源；启用前请将 url 替换为实际报告地址" }
+    {"id": "openai",       "name": "OpenAI News",       "type": "rss", "url": "https://openai.com/news/rss.xml",                          "category": "official", "enabled": true},
+    {"id": "google_ai",    "name": "Google AI Blog",    "type": "rss", "url": "https://blog.google/technology/ai/rss/",                   "category": "official", "enabled": true},
+    {"id": "deepmind",     "name": "DeepMind Blog",     "type": "rss", "url": "https://deepmind.google/blog/rss.xml",                     "category": "official", "enabled": true},
+    {"id": "huggingface",  "name": "Hugging Face",      "type": "rss", "url": "https://huggingface.co/blog/feed.xml",                     "category": "official", "enabled": true},
+    {"id": "meta_ai",      "name": "Meta AI",           "type": "rss", "url": "https://about.fb.com/news/tag/ai/feed/",                   "category": "official", "enabled": true},
+    {"id": "ms_research",  "name": "Microsoft Research","type": "rss", "url": "https://www.microsoft.com/en-us/research/feed/",           "category": "official", "enabled": true},
+    {"id": "hn_ai",        "name": "Hacker News AI",    "type": "rss", "url": "https://hnrss.org/newest?q=AI",                            "category": "media", "enabled": true},
+    {"id": "techcrunch",   "name": "TechCrunch AI",     "type": "rss", "url": "https://techcrunch.com/category/artificial-intelligence/feed/", "category": "media", "enabled": true},
+    {"id": "theverge",     "name": "The Verge AI",      "type": "rss", "url": "https://www.theverge.com/rss/ai-artificial-intelligence/index.xml", "category": "media", "enabled": true},
+    {"id": "arstechnica",  "name": "Ars Technica AI",   "type": "rss", "url": "https://arstechnica.com/ai/feed/",                        "category": "media", "enabled": true},
+    {"id": "mitreview",    "name": "MIT Tech Review",   "type": "rss", "url": "https://www.technologyreview.com/topic/artificial-intelligence/feed", "category": "media", "enabled": true},
+    {"id": "venturebeat",  "name": "VentureBeat AI",    "type": "rss", "url": "https://venturebeat.com/category/ai/feed/",                "category": "media", "enabled": true},
+    {"id": "marktechpost", "name": "MarkTechPost",      "type": "rss", "url": "https://www.marktechpost.com/feed/",                      "category": "media", "enabled": true},
+    {"id": "simonwillison","name": "Simon Willison",    "type": "rss", "url": "https://simonwillison.net/atom/everything/",              "category": "media", "enabled": true},
+    {"id": "arxiv_ai",     "name": "arXiv cs.AI",       "type": "rss", "url": "https://rss.arxiv.org/rss/cs.AI",                         "category": "paper", "enabled": true},
+    {"id": "arxiv_cl",     "name": "arXiv cs.CL",       "type": "rss", "url": "https://rss.arxiv.org/rss/cs.CL",                         "category": "paper", "enabled": true},
+    {"id": "arxiv_lg",     "name": "arXiv cs.LG",       "type": "rss", "url": "https://rss.arxiv.org/rss/cs.LG",                         "category": "paper", "enabled": true},
+    {"id": "arxiv_ro",     "name": "arXiv cs.RO",       "type": "rss", "url": "https://rss.arxiv.org/rss/cs.RO",                         "category": "paper", "enabled": true},
+    {"id": "arxiv_cv",     "name": "arXiv cs.CV",       "type": "rss", "url": "https://rss.arxiv.org/rss/cs.CV",                         "category": "paper", "enabled": true},
+    {"id": "jiqizhixin",   "name": "机器之心",           "type": "rss", "url": "https://www.jiqizhixin.com/rss",                          "category": "chinese", "enabled": true},
+    {"id": "infoq_cn",     "name": "InfoQ 中文",         "type": "rss", "url": "https://www.infoq.cn/feed.xml",                          "category": "chinese", "enabled": true},
+    {"id": "36kr",         "name": "36kr",              "type": "rss", "url": "https://36kr.com/feed",                                   "category": "chinese", "enabled": true},
+    {"id": "robot_report", "name": "The Robot Report",  "type": "rss", "url": "https://www.therobotreport.com/feed/",                   "category": "robotics", "enabled": true},
+    {"id": "robotics_news","name": "Robotics & Auto News", "type": "rss", "url": "https://roboticsandautomationnews.com/feed/",         "category": "robotics", "enabled": true},
+    {"id": "the_decoder",  "name": "The Decoder",       "type": "rss", "url": "https://the-decoder.com/feed/",                          "category": "robotics", "enabled": true},
+    {"id": "tldr",         "name": "TLDR 每日摘要",     "type": "rss", "url": "https://tldr.tech/rss",                                    "category": "media", "enabled": true},
+    {"id": "aie_report",   "name": "AI Engineer 报告",  "type": "pdf", "url": "https://www.ai.engineer/AIE_2026_Q1_report.pdf",          "category": "report", "enabled": true, "max_chars": 20000}
   ],
   "collection": {
-    "since": "2026-08-01",
+    "fetch_timeout": 20,
     "max_items_per_source": 30,
     "concurrency": 5,
-    "ai_keywords": [
-      "AI", "artificial intelligence", "LLM", "large language model", "GPT", "Claude", "Gemini",
-      "DeepSeek", "OpenAI", "Anthropic", "machine learning", "deep learning", "neural",
-      "Transformer", "diffusion", "multimodal", "agent", "Copilot", "RAG", "fine-tuning",
-      "人工智能", "大模型", "机器学习", "深度学习", "神经网络", "多模态", "智能体",
-      "具身智能", "机器人", "embodied", "robotics", "model", "foundation model"
-    ]
+    "since": "2026-08-01",
+    "ai_keywords": ["ai", "llm", "gpt", "claude", "openai", "gemini", "model", "agent", "deepseek", "anthropic", "robot", "humanoid", "embodied", "大模型", "智能体", "机器人", "具身智能", "推理", "多模态", "rag", "diffusion", "transformer"]
   },
   "dedup": {
     "title_similarity_threshold": 0.85,
-    "use_semantic": false
+    "use_semantic": false,
+    "comment": "V1 用纯文本相似度；V2 可开启语义嵌入"
   },
   "model": {
     "batch_provider": "deepseek",

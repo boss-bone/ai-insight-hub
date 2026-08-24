@@ -1,50 +1,70 @@
-"""去重算法单测（8 用例）：归一化 / 相似度 / URL 精确 / 标题聚类 / 阈值。"""
-from app.services.deduper import group_dicts, normalize_title, similarity
+"""去重模块单元测试"""
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from app.services import deduper  # noqa: E402
 
 
-class TestNormalize:
-    def test_lower_punct(self):
-        assert normalize_title("OpenAI 发布 GPT-5!") == normalize_title("openai 发布 gpt5")
-
-    def test_digits_to_n(self):
-        assert normalize_title("Model 7 vs Model 8") == normalize_title("Model N vs Model N")
+def _item(source_id, title, url):
+    return {"source_id": source_id, "title": title, "url": url, "content": "", "published": None}
 
 
-class TestSimilarity:
-    def test_same_title_ratio_one(self):
-        assert similarity("OpenAI launches new model", "OpenAI launches new model") == 1.0
+class TestTitleSimilarity:
+    def test_same_title(self):
+        assert deduper.title_similarity("OpenAI 发布新模型", "OpenAI 发布新模型") == 1.0
 
-    def test_different_titles_low_ratio(self):
-        assert similarity("weather today in Beijing", "OpenAI launches new reasoning model") < 0.4
+    def test_similar_news(self):
+        a = "Unitree G2 humanoid robot VLA launch"
+        b = "Unitree G2 humanoid robot VLA launch event"
+        assert deduper.title_similarity(a, b) > 0.85
+
+    def test_different_topics(self):
+        a = "DeepSeek releases reasoning model"
+        b = "Apple reports quarterly earnings"
+        assert deduper.title_similarity(a, b) < 0.6
+
+    def test_punctuation_insensitive(self):
+        assert deduper.title_similarity("A: B — C", "A B C") == 1.0
 
 
-class TestGroup:
-    def test_url_exact_dedup(self):
+class TestGroupItems:
+    def test_same_url_groups(self):
         items = [
-            {"title": "A", "url": "https://x/1", "published": None},
-            {"title": "B (same url)", "url": "https://x/1", "published": None},
+            _item("a", "Title One", "https://x.com/1"),
+            _item("b", "Title One (different wording)", "https://x.com/1"),
         ]
-        groups = group_dicts(items)
+        groups = deduper.group_items(items)
+        assert len(groups) == 1
+        assert len(groups[0]) == 2
+
+    def test_similar_titles_groups(self):
+        items = [
+            _item("a", "Unitree G2 humanoid robot VLA launch", "https://x.com/a"),
+            _item("b", "Unitree G2 humanoid robot VLA launch event", "https://y.com/b"),
+        ]
+        groups = deduper.group_items(items)
         assert len(groups) == 1
 
-    def test_title_similarity_cluster(self):
+    def test_distinct_stories_stay_separate(self):
         items = [
-            {"title": "OpenAI launches new reasoning model", "url": "https://a/1", "published": None},
-            {"title": "OpenAI launches new reasoning model", "url": "https://b/2", "published": None},
-            {"title": "Weather update for Beijing", "url": "https://c/3", "published": None},
+            _item("a", "OpenAI releases new model", "https://x.com/1"),
+            _item("b", "Tesla robotaxi expansion", "https://y.com/2"),
         ]
-        groups = group_dicts(items)
+        groups = deduper.group_items(items)
         assert len(groups) == 2
-        assert len(groups[0]) == 2  # 前两条同事件合并
 
-    def test_threshold_lower_merges_more(self):
+    def test_existing_titles_filtered(self):
+        items = [_item("a", "OpenAI releases new model", "https://x.com/1")]
+        groups = deduper.group_items(items, existing_news_titles={"OpenAI releases new model"})
+        assert len(groups) == 0
+
+    def test_priority_sort(self):
+        """组内排序：官方源优先于媒体源"""
         items = [
-            {"title": "OpenAI launches new reasoning model", "url": "https://a/1", "published": None},
-            {"title": "OpenAI's new reasoning model arrives", "url": "https://b/2", "published": None},
+            _item("techcrunch", "Company X releases product", "https://x.com/1"),
+            _item("openai", "Company X releases product", "https://x.com/1"),
         ]
-        assert len(group_dicts(items, threshold=0.85)) == 2  # 默认阈值不合并
-        assert len(group_dicts(items, threshold=0.70)) == 1  # 调低后合并
-
-    def test_empty_and_single(self):
-        assert group_dicts([]) == []
-        assert len(group_dicts([{"title": "solo", "url": "https://s/1", "published": None}])) == 1
+        groups = deduper.group_items(items)
+        assert groups[0][0]["source_id"] == "openai"

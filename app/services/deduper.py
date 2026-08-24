@@ -1,75 +1,80 @@
-"""去重服务：URL 精确 + 标题相似度(≥threshold) 聚类。
-
-已知问题（Step 5 调优项）：0.85 阈值下跨源同事件聚合率≈0，
-可调低到 0.75-0.8 或 V2 开启语义去重（use_semantic）。
-"""
+"""去重模块 — URL 精确去重 + 标题相似度分组（同一事件的多来源报道归为一组）"""
 import difflib
+import logging
 import re
-from datetime import datetime
 
-_NUM_RE = re.compile(r"\d")
-_PUNCT_RE = re.compile(r"[^\w]+")  # \w 含中文与下划线
+from app.config import load_config
+from app.models import News
 
-
-def normalize_title(title: str) -> str:
-    """标题归一化：小写、数字→n、去标点空白。"""
-    t = _NUM_RE.sub("n", (title or "").lower())
-    return _PUNCT_RE.sub("", t)
+logger = logging.getLogger(__name__)
 
 
-def similarity(a: str, b: str) -> float:
-    """归一化标题的相似度（0~1）。"""
-    return difflib.SequenceMatcher(None, normalize_title(a), normalize_title(b)).ratio()
+def _norm_title(t: str) -> str:
+    """标题归一化：小写 + 去标点空白，提升相似度判定的鲁棒性"""
+    t = t.lower()
+    t = re.sub(r"[\s\-_—–·:：,，.。!！?？()（）\[\]【】<>《》\"'“”‘’|/\\~～*＊+]+", "", t)
+    return t
 
 
-def group_items(items: list, threshold: float = 0.85, use_semantic: bool = False) -> list[list]:
-    """聚类：URL 精确去重 + 标题相似度分组。
+def title_similarity(a: str, b: str) -> float:
+    na, nb = _norm_title(a), _norm_title(b)
+    if not na or not nb:
+        return 0.0
+    return difflib.SequenceMatcher(None, na, nb).ratio()
 
-    items: RawItem 列表（含 .title/.url/.published）
-    返回: 组列表，每组为一个 RawItem 列表（同组视为同一事件）。
+
+def _source_priority(cfg: dict, source_id: str) -> int:
+    """来源优先级（用于组内排序、去重时保留高质量来源）：官方/论文 > 机器人 > 中文 > 媒体"""
+    order = {"official": 0, "paper": 1, "robotics": 2, "chinese": 3, "media": 4}
+    for s in cfg["sources"]:
+        if s["id"] == source_id:
+            return order.get(s.get("category", "media"), 4)
+    return 4
+
+
+def group_items(raw_items: list[dict], existing_news_titles: set[str] | None = None) -> list[list[dict]]:
     """
-    # 1) URL 精确去重（保序）
-    seen_urls: set[str] = set()
-    uniq: list = []
-    for it in items:
-        if it.url in seen_urls:
+    把原始条目分组为「同一事件的多来源报道组」。
+
+    - 与已有 News 标题高度相似（≥阈值）的组直接丢弃，避免重复入库
+    - URL 相同 → 同组
+    - 标题相似度 ≥ 阈值 → 同组
+
+    返回 groups: [[item, ...], ...]，每组代表一条将生成的资讯。
+    """
+    cfg = load_config()
+    threshold = cfg["dedup"].get("title_similarity_threshold", 0.85)
+    existing = existing_news_titles or set()
+
+    items = []
+    for it in raw_items:
+        # 与历史标题重复的丢弃
+        if existing and any(title_similarity(it["title"], t) >= threshold for t in existing):
             continue
-        seen_urls.add(it.url)
-        uniq.append(it)
+        items.append(it)
+    if not items:
+        return []
 
-    # 2) 按发布时间排序（None 排最后），保证组内顺序稳定
-    uniq.sort(key=lambda x: (x.published is None, x.published or datetime.min, x.id or 0))
-
-    # 3) 贪心聚类：与组代表标题比较
-    groups: list[list] = []
-    for it in uniq:
-        norm = normalize_title(it.title)
-        placed = False
+    groups: list[list[dict]] = []
+    for item in items:
+        matched = None
         for g in groups:
-            rep = normalize_title(g[0].title)
-            if similarity(norm, rep) >= threshold:
-                g.append(it)
-                placed = True
+            rep = g[0]
+            if rep["url"] == item["url"] or title_similarity(rep["title"], item["title"]) >= threshold:
+                matched = g
                 break
-        if not placed:
-            groups.append([it])
+        if matched is None:
+            groups.append([item])
+        else:
+            matched.append(item)
+
+    # 组内排序：高质量来源在前，标题长的作代表
+    for g in groups:
+        g.sort(key=lambda it: (_source_priority(cfg, it["source_id"]), -len(it["title"])))
     return groups
 
 
-def group_dicts(entries: list[dict], threshold: float = 0.85,
-                use_semantic: bool = False) -> list[list[dict]]:
-    """dict 形态（测试/脚本用）：键 title/url/published。"""
-    class _Dummy:
-        def __init__(self, d, idx):
-            self.title = d.get("title", "")
-            self.url = d.get("url", "")
-            self.published = d.get("published")
-            self.id = idx
-            self._d = d
-
-        def __getattr__(self, k):
-            return self._d.get(k)
-
-    dummies = [_Dummy(e, i) for i, e in enumerate(entries)]
-    groups = group_items(dummies, threshold=threshold, use_semantic=use_semantic)
-    return [[d._d for d in g] for g in groups]
+def load_existing_news_titles(session) -> set[str]:
+    """已有已发布 News 的标题集合（避免重复入库）"""
+    rows = session.query(News.title).filter(News.status == "published").all()
+    return {r[0] for r in rows}

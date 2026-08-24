@@ -1,29 +1,25 @@
-"""SQLAlchemy engine/session/Base + init_db（幂等建表 + 轻量迁移）。"""
-import sqlalchemy as sa
+"""数据库连接"""
+from pathlib import Path
+
 from sqlalchemy import create_engine
-from sqlalchemy.orm import declarative_base, sessionmaker
+from sqlalchemy.orm import sessionmaker, declarative_base
 
 from app.config import settings
 
-# SQLite 单进程多线程访问需 check_same_thread=False；写密集场景开 WAL
-_connect_args = (
-    {"check_same_thread": False}
-    if settings.database_url.startswith("sqlite")
-    else {}
+# SQLite 需要 check_same_thread=False 支持 FastAPI 异步线程
+connect_args = {"check_same_thread": False} if settings.database_url.startswith("sqlite") else {}
+
+engine = create_engine(
+    settings.database_url,
+    connect_args=connect_args,
+    echo=False,
 )
-
-engine = create_engine(settings.database_url, connect_args=_connect_args)
-
-# expire_on_commit=False：跨 session 访问对象先重新查询（避免 DetachedInstanceError）
-SessionLocal = sessionmaker(
-    bind=engine, autoflush=False, autocommit=False, expire_on_commit=False
-)
-
+SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 Base = declarative_base()
 
 
 def get_db():
-    """FastAPI 依赖：请求级 session。"""
+    """FastAPI 依赖注入"""
     db = SessionLocal()
     try:
         yield db
@@ -31,30 +27,26 @@ def get_db():
         db.close()
 
 
-def init_db() -> None:
-    """幂等建表 + 轻量迁移（旧库平滑升级，不删数据）。"""
-    from app import models  # noqa: F401  确保模型注册到 Base.metadata
-
-    if settings.database_url.startswith("sqlite"):
-        with engine.connect() as conn:
-            conn.execute(sa.text("PRAGMA journal_mode=WAL"))
-            conn.commit()
+def init_db():
+    """建表（自动创建 data 目录）"""
+    if settings.database_url.startswith("sqlite:///"):
+        db_path = settings.database_url.replace("sqlite:///", "", 1)
+        if db_path and not db_path.startswith(":"):
+            Path(db_path).parent.mkdir(parents=True, exist_ok=True)
+    from app import models  # noqa: F401  确保模型注册
     Base.metadata.create_all(bind=engine)
-    _migrate()
+    _run_light_migrations()
 
 
-def _migrate() -> None:
-    """幂等轻量迁移：PRAGMA 检查缺列 → ALTER TABLE ADD COLUMN。"""
-    if not settings.database_url.startswith("sqlite"):
-        return
-    _sqlite_add_column("news", "source_urls", "TEXT")
-    _sqlite_add_column("news", "quality_score", "FLOAT")
-    _sqlite_add_column("update_log", "duration", "FLOAT")
-
-
-def _sqlite_add_column(table: str, column: str, ddl_type: str) -> None:
-    with engine.connect() as conn:
-        cols = [row[1] for row in conn.execute(sa.text(f"PRAGMA table_info({table})"))]
-        if column not in cols:
-            conn.execute(sa.text(f"ALTER TABLE {table} ADD COLUMN {column} {ddl_type}"))
-            conn.commit()
+def _run_light_migrations():
+    """幂等轻量迁移：为已存在的表补充新增列（SQLite 支持 ADD COLUMN）
+    当前版本仅需给 news 表补 source_urls 列；老库平滑升级，不删数据。
+    """
+    if settings.database_url.startswith("sqlite://"):
+        from sqlalchemy import inspect, text
+        insp = inspect(engine)
+        if "news" in insp.get_table_names():
+            cols = {c["name"] for c in insp.get_columns("news")}
+            if "source_urls" not in cols:
+                with engine.begin() as conn:
+                    conn.execute(text("ALTER TABLE news ADD COLUMN source_urls TEXT DEFAULT '[]'"))

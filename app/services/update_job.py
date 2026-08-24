@@ -1,151 +1,115 @@
-"""更新流水线编排：采集→去重→整合→入库，进度/统计/日志（UpdateLog）。
-
-- 独立线程执行（API trigger / 调度器共用）
-- LLM 调用并发（线程池），DB 写入统一在主线程（避免跨线程 session 竞态）
-- 异常不中断：单组失败降级 fallback，整体失败标记 failed
-"""
-import concurrent.futures
+"""更新任务管道 — 手动 / 定时触发统一入口，串起 采集→去重→AI整合→入库"""
+import asyncio
 import json
+import logging
 import time
+import uuid
 from datetime import datetime
 
-from app.ai.providers.router import get_provider
-from app.config import settings
+from sqlalchemy.orm import Session
+
 from app.database import SessionLocal
-from app.models import UpdateLog
+from app.models import RawItem, UpdateLog
+from app.services import collector, deduper, summarizer
 
-_SUMMARIZE_WORKERS = 4
+logger = logging.getLogger(__name__)
 
-
-def new_job_id(trigger: str = "manual") -> str:
-    return f"{trigger}-{datetime.now().strftime('%Y%m%d-%H%M%S')}"
-
-
-# ---------------- 日志工具 ----------------
-def _set(session, job_id: str, **kwargs):
-    log = session.query(UpdateLog).filter_by(job_id=job_id).first()
-    if not log:
-        return
-    for k, v in kwargs.items():
-        setattr(log, k, v)
-    if kwargs.get("status") in ("done", "failed"):
-        log.finished_at = datetime.utcnow()
-    session.commit()
+STAGE_LABELS = {
+    "connecting": "连接信息源",
+    "collecting": "采集数据",
+    "summarizing": "AI 整合",
+    "storing": "入库发布",
+}
 
 
-def _update_stats(session, job_id: str, stats: dict):
-    log = session.query(UpdateLog).filter_by(job_id=job_id).first()
-    if log:
-        log.stats = json.dumps(stats, ensure_ascii=False)
-        session.commit()
-
-
-# ---------------- 流水线 ----------------
-def run_update(job_id: str, trigger: str = "manual",
-               only_source_ids: list[str] | None = None) -> dict:
-    """完整更新流程（阻塞）。内部自建 session，独立线程调用安全。"""
-    session = SessionLocal()
+async def run_update_pipeline(trigger: str = "scheduled", job_id: str | None = None) -> str:
+    """执行一次完整更新流程（在后台任务中运行）"""
+    job_id = job_id or uuid.uuid4().hex[:12]
+    db = SessionLocal()
     try:
-        existing = session.query(UpdateLog).filter_by(job_id=job_id).first()
-        if not existing:
-            session.add(UpdateLog(job_id=job_id, trigger=trigger, status="running",
-                                  progress=0, stage="pending"))
-            session.commit()
-
+        job = _init_job(db, job_id, trigger)
         start = time.time()
-        stats: dict = {}
-        _set(session, job_id, progress=5, stage="collect", status="running")
 
-        # 1) 采集
-        from app.services.collector import collect
-        results = collect(session, job_id, only_source_ids=only_source_ids)
-        raw_total = sum(v["kept"] for v in results.values())
-        stats["sources"] = results
-        stats["raw_total"] = raw_total
-        _update_stats(session, job_id, stats)
-        _set(session, job_id, progress=35, stage="dedup")
+        # ---- 采集 ----
+        job.status, job.stage, job.progress = "running", "collecting", 15
+        db.commit()
+        stats = await collector.collect(db, job_id=job_id)
+        job.progress = 50
+        _merge_stats(job, stats)
+        db.commit()
 
-        # 2) 去重聚类
-        from app.services.deduper import group_items
-        from app.models import RawItem
-        items = session.query(RawItem).filter_by(job_id=job_id).all()
-        groups = group_items(items, threshold=settings.title_similarity_threshold,
-                             use_semantic=settings.use_semantic)
-        stats["groups"] = len(groups)
-        stats["dedup_ratio"] = round(raw_total / len(groups), 2) if groups else 0.0
-        _update_stats(session, job_id, stats)
-        _set(session, job_id, progress=45, stage="summarize")
+        # ---- 去重 + AI 整合 ----
+        job.stage, job.progress = "summarizing", 55
+        db.commit()
+        raw_items = _load_job_raw_items(db, job_id)
+        existing_titles = deduper.load_existing_news_titles(db)
+        groups = deduper.group_items(raw_items, existing_titles)
+        created = await _summarize_groups(db, groups, job)
+        _merge_stats(job, {"groups": len(groups), "created": len(created)})
 
-        # 3) 整合（并发 LLM 调用，主线程入库）
-        provider = get_provider("batch")
-        from app.services.summarizer import (fallback_news, materialize,
-                                             summarize_group_offline)
-        with concurrent.futures.ThreadPoolExecutor(max_workers=_SUMMARIZE_WORKERS) as ex:
-            futures = [
-                ex.submit(summarize_group_offline, provider, g, job_id)
-                for g in groups
-            ]
-            overviews = [f.result() for f in futures]
+        # ---- 入库发布 ----
+        job.stage, job.progress = "storing", 95
+        db.commit()
 
-        news_created = fallback_count = 0
-        for g, ov in zip(groups, overviews):
-            try:
-                if ov:
-                    materialize(session, g, ov, job_id)
-                    news_created += 1
-                else:
-                    fallback_news(session, g, job_id)
-                    fallback_count += 1
-            except Exception:
-                session.rollback()
-                try:
-                    fallback_news(session, g, job_id)
-                    fallback_count += 1
-                    session.commit()
-                except Exception:
-                    session.rollback()
-        session.commit()
-
-        stats["news_created"] = news_created
-        stats["fallback_count"] = fallback_count
-        duration = round(time.time() - start, 1)
-        _update_stats(session, job_id, stats)
-        _set(session, job_id, progress=100, stage="done", status="done",
-             duration=duration)
-        return {"job_id": job_id, "status": "done", "stats": stats}
-    except Exception as e:
-        session.rollback()
-        stats["error"] = f"{type(e).__name__}: {e}"
-        _update_stats(session, job_id, stats)
-        _set(session, job_id, status="failed", stage="error",
-             duration=round(time.time() - start, 1) if "start" in dir() else None)
-        return {"job_id": job_id, "status": "failed", "error": str(e)}
+        job.status, job.progress = "done", 100
+        job.finished_at = datetime.utcnow()
+        job.duration_sec = int(time.time() - start)
+        db.commit()
+        logger.info("更新任务完成 job=%s trigger=%s created=%d groups=%d", job_id, trigger, len(created), len(groups))
+    except Exception as e:  # noqa: BLE001
+        logger.exception("更新管道失败 job=%s", job_id)
+        job = db.get(UpdateLog, job_id)
+        if job:
+            job.status = "failed"
+            job.stage = f"error: {str(e)[:150]}"
+            job.finished_at = datetime.utcnow()
+            db.commit()
     finally:
-        session.close()
+        db.close()
+    return job_id
 
 
-def run_update_async(job_id: str, trigger: str = "manual",
-                     only_source_ids: list[str] | None = None) -> None:
-    """后台线程执行（fire-and-forget）。"""
-    import threading
-    t = threading.Thread(target=run_update, args=(job_id, trigger),
-                         kwargs={"only_source_ids": only_source_ids},
-                         daemon=True)
-    t.start()
+def _init_job(db: Session, job_id: str, trigger: str) -> UpdateLog:
+    job = db.get(UpdateLog, job_id)
+    if job is None:
+        job = UpdateLog(job_id=job_id, trigger=trigger, status="running", progress=0, stage="connecting")
+        db.add(job)
+        db.commit()
+    return job
 
 
-def recover_stale_jobs() -> int:
-    """进程重启时恢复僵尸任务：running/pending → failed(interrupted)。"""
-    session = SessionLocal()
+def _merge_stats(job: UpdateLog, stats: dict):
     try:
-        rows = session.query(UpdateLog).filter(
-            UpdateLog.status.in_(["running", "pending"])
-        ).all()
-        for r in rows:
-            r.status = "failed"
-            r.stage = "interrupted"
-            r.finished_at = datetime.utcnow()
-        session.commit()
-        return len(rows)
-    finally:
-        session.close()
+        merged = {**json.loads(job.stats or "{}"), **stats}
+    except json.JSONDecodeError:
+        merged = stats
+    job.stats = json.dumps(merged, ensure_ascii=False)
+
+
+def _load_job_raw_items(db: Session, job_id: str) -> list[dict]:
+    rows = db.query(RawItem).filter(RawItem.job_id == job_id).all()
+    return [
+        {"source_id": r.source_id, "title": r.title, "url": r.url, "content": r.content or "", "published": r.fetched_at}
+        for r in rows
+    ]
+
+
+async def _summarize_groups(db: Session, groups: list[list[dict]], job: UpdateLog) -> list:
+    """并发整合（限制 4 路），每完成一组更新一次进度"""
+    created = []
+    sem = asyncio.Semaphore(4)
+    total = len(groups)
+
+    async def _one(idx, group):
+        async with sem:
+            news = await summarizer.summarize_group(group)
+            if news:
+                created.append(news)
+            # 进度推进
+            job.progress = min(90, 55 + int(30 * (idx + 1) / total))
+            db.commit()
+            return news
+
+    if groups:
+        await asyncio.gather(*[_one(i, g) for i, g in enumerate(groups)])
+    return created

@@ -1,92 +1,87 @@
-"""DeepSeek 链路小规模验证：4 源 → 采集 → 去重 → 前 4 组 AI 整合 → 打印 → 清理。
+"""DeepSeek 接入验证脚本 — 小规模真实采集 + AI 整合，验证「外文翻译 + 深度解读 + 概念标注」
 
-用法：
-  python scripts/verify_deepseek.py          # 验证后自动清理
-  python scripts/verify_deepseek.py --keep   # 保留本次验证产物
-
-依赖 .env 中 DEEPSEEK_API_KEY；未配置则自动降级 Mock 并给出提示。
+用法: ./.venv/bin/python scripts/verify_deepseek.py
+验证后自动清理写入库的测试条目，不污染演示数据。
 """
-import argparse
+import asyncio
 import json
 import sys
-from datetime import datetime
+import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from app.ai.providers.router import get_provider, configured
-from app.database import SessionLocal, init_db
-from app.models import News, RawItem, UpdateLog
-from app.services.collector import collect
-from app.services.deduper import group_items
-from app.services.summarizer import (fallback_news, materialize,
-                                     summarize_group_offline)
+from app.database import SessionLocal  # noqa: E402
+from app.models import Concept, News, RawItem  # noqa: E402
+from app.services import collector, deduper, summarizer  # noqa: E402
 
-VERIFY_SOURCES = ["hn_ai", "techcrunch", "arxiv_ai", "theverge"]
-JOB_ID = f"verify-{datetime.now().strftime('%H%M%S')}"
+# 验证用源：3 个英文源（验证翻译）+ 1 个中文源（验证多源整合）
+WANTED = ["openai", "techcrunch", "arxiv_ro", "jiqizhixin"]
+MAX_GROUPS = 4  # 只整合前 4 组，控制 token 消耗
 
 
-def main():
-    args = argparse.ArgumentParser()
-    args.add_argument("--keep", action="store_true", help="保留验证产物")
-    opts = args.parse_args()
+async def verify():
+    cfg = json.load(open(Path(__file__).resolve().parent.parent / "config.json", encoding="utf-8"))
+    sources = [s for s in cfg["sources"] if s["id"] in WANTED]
+    print(f"验证源: {[s['id'] for s in sources]}")
+    print(f"DeepSeek Key: {'已配置' if __import__('app.config', fromlist=['settings']).settings.deepseek_api_key else '未配置'}")
 
-    init_db()
-    session = SessionLocal()
-    created_news_ids: list[int] = []
-    try:
-        if not configured("batch"):
-            print("⚠️  未配置 DEEPSEEK_API_KEY，将使用 Mock 降级（仅验证链路，非真实 AI 输出）\n")
-        else:
-            print("✅ DeepSeek Key 已配置，将调用真实模型\n")
+    db = SessionLocal()
+    job_id = f"verify_{int(time.time())}"
+    # 记录验证前最大 news id，验证后清理
+    max_before = db.query(News.id).order_by(News.id.desc()).first()
+    max_before = max_before[0] if max_before else 0
+    t0 = time.time()
 
-        print(f"[1/4] 采集 {len(VERIFY_SOURCES)} 个源 (max_items=5/源)…")
-        results = collect(session, JOB_ID, max_items=5, only_source_ids=VERIFY_SOURCES)
-        raw_total = sum(v["kept"] for v in results.values())
-        print(f"      原始条目: {raw_total}")
-        for sid, st in results.items():
-            flag = "" if st["error"] is None else f" ⚠️ {st['error']}"
-            print(f"      {sid}: 抓取 {st['fetched']} → 保留 {st['kept']}{flag}")
+    # ---- 采集 ----
+    stats = await collector.collect(db, job_id=job_id, sources=sources)
+    print(f"\n[采集] {stats['ok_sources']} 源成功 / {stats['fail_sources']} 失败, raw={stats['raw_items']} 条, {round(time.time()-t0, 1)}s")
 
-        items = session.query(RawItem).filter_by(job_id=JOB_ID).all()
-        groups = group_items(items)
-        print(f"\n[2/4] 去重聚类: {len(items)} 条 → {len(groups)} 组")
+    raw_items = [
+        {"source_id": r.source_id, "title": r.title, "url": r.url, "content": r.content or "", "published": r.fetched_at}
+        for r in db.query(RawItem).filter(RawItem.job_id == job_id).all()
+    ]
+    existing = deduper.load_existing_news_titles(db)
+    groups = deduper.group_items(raw_items, existing)
+    print(f"[去重] {len(raw_items)} 条 → {len(groups)} 组，取前 {MAX_GROUPS} 组做 AI 整合验证...")
 
-        provider = get_provider("batch")
-        print(f"\n[3/4] AI 整合前 {min(4, len(groups))} 组…")
-        for g in groups[:4]:
-            ov = summarize_group_offline(provider, g, JOB_ID)
-            if ov:
-                news = materialize(session, g, ov, JOB_ID)
-                created_news_ids.append(news.id)
-                print(f"      ✅ [{news.category}] {news.title[:50]} (概念 {len(ov['concepts'])} 个, 可信度 {ov['confidence']})")
-            else:
-                fb = fallback_news(session, g, JOB_ID)
-                created_news_ids.append(fb.id)
-                print(f"      ⚠️  AI 整合失败 → 本地降级: {fb.title[:50]}")
-        session.commit()
+    # ---- AI 整合 ----
+    passed = 0
+    for i, g in enumerate(groups[:MAX_GROUPS]):
+        try:
+            news = await summarizer.summarize_group(g)
+            # summarize_group 内部 session commit 后对象属性过期（expire_on_commit），
+            # 不能直接访问返回对象；改为从当前 session 查询本次新增的 news
+            fresh = db.query(News).filter(News.id > max_before).order_by(News.id.desc()).first()
+            if fresh is None:
+                print(f"\n整合 #{i+1}: 数据库未新增 news")
+                continue
+            passed += 1
+            conf = json.loads(fresh.confidence or "{}")
+            diagram = json.loads(fresh.diagram or "{}")
+            terms = db.query(Concept).filter(Concept.news_id == fresh.id).all()
+            print(f"\n===== 整合 #{i+1}（{len(g)} 个来源）=====")
+            print(f"标题    : {fresh.title}")
+            print(f"分类    : {fresh.category} | 多源: {fresh.multi_source} | 质量分: {fresh.quality_score}")
+            print(f"摘要    : {fresh.summary[:160]}")
+            print(f"可信度  : {conf.get('notes', '')[:70]}")
+            print(f"概念({len(terms)}): " + "; ".join(f"{t.term}({t.en})[{t.difficulty}]" for t in terms[:4]))
+            print(f"逻辑图  : {len(diagram.get('steps', []))} 步")
+            body_preview = fresh.body.replace("\n", " ")[:200]
+            print(f"正文预览: {body_preview}")
+        except Exception as e:  # noqa: BLE001
+            print(f"\n整合 #{i+1} 失败: {type(e).__name__}: {str(e)[:150]}")
 
-        print("\n[4/4] 验证结果：")
-        if created_news_ids:
-            from app.models import Concept
-            for nid in created_news_ids:
-                n = session.get(News, nid)
-                concepts = session.query(Concept).filter_by(news_id=nid).count()
-                print(f"      news#{nid} | {n.category} | 概念 {concepts} 个 | 可信度 {n.confidence}")
-        print("\n✅ 链路验证完成。")
-        print("   提示：POST /api/update/trigger 可手动触发一次完整更新（27 源全量）。")
-    finally:
-        if not opts.keep:
-            session.query(Concept).filter(Concept.news_id.in_(created_news_ids)).delete(
-                synchronize_session=False) if created_news_ids else None
-            if created_news_ids:
-                session.query(News).filter(News.id.in_(created_news_ids)).delete(synchronize_session=False)
-            session.query(RawItem).filter_by(job_id=JOB_ID).delete()
-            session.query(UpdateLog).filter_by(job_id=JOB_ID).delete()
-            session.commit()
-            print("（已自动清理验证产物）")
-        session.close()
+    # ---- 清理验证数据 ----
+    db.query(RawItem).filter(RawItem.job_id == job_id).delete()
+    news_ids = [r[0] for r in db.query(News.id).filter(News.id > max_before).all()]
+    if news_ids:
+        db.query(Concept).filter(Concept.news_id.in_(news_ids)).delete(synchronize_session=False)
+        db.query(News).filter(News.id.in_(news_ids)).delete(synchronize_session=False)
+    db.commit()
+    db.close()
+    print(f"\n[完成] {passed}/{MAX_GROUPS} 组 AI 整合成功，耗时 {round(time.time()-t0, 1)}s（验证数据已清理）")
 
 
 if __name__ == "__main__":
-    main()
+    asyncio.run(verify())

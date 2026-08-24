@@ -1,43 +1,52 @@
-"""APScheduler 定时任务：解析 config.json cron，07:00/22:00 触发。
+"""APScheduler 定时任务 — 按 config.json 的 cron 每 12h 触发采集"""
+import logging
 
-时区固定 Asia/Shanghai（与 DeepSeek 峰谷定价时段对齐：避开 9-12 / 14-18 高峰）。
-"""
-from apscheduler.schedulers.background import BackgroundScheduler
+from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from apscheduler.triggers.cron import CronTrigger
 
-from app.config import settings
-from app.services.update_job import new_job_id, run_update_async
+from app.config import load_config
+from app.services.update_job import run_update_pipeline
 
-TZ = "Asia/Shanghai"
+logger = logging.getLogger(__name__)
 
-_scheduler: BackgroundScheduler | None = None
-
-
-def _trigger_scheduled_job() -> None:
-    job_id = new_job_id("schedule")
-    run_update_async(job_id, trigger="schedule")
+_scheduler: AsyncIOScheduler | None = None
 
 
-def start_scheduler() -> BackgroundScheduler:
-    """启动后台调度器（幂等）。返回实例。"""
+def parse_cron(expr: str) -> CronTrigger:
+    """解析 "0 8,20 * * *" → CronTrigger(minute, hour, day, month, day_of_week)"""
+    parts = expr.split()
+    if len(parts) != 5:
+        raise ValueError(f"无法解析 cron 表达式: {expr!r}（需 5 段：分 时 日 月 周）")
+    minute, hour, day, month, dow = parts
+    return CronTrigger(minute=minute, hour=hour, day=day, month=month, day_of_week=dow)
+
+
+def start_scheduler():
+    """在应用事件循环内启动调度器"""
     global _scheduler
     if _scheduler is not None:
-        return _scheduler
-    sched = BackgroundScheduler(timezone=TZ)
-    cron = settings.cron
-    sched.add_job(
-        _trigger_scheduled_job,
-        CronTrigger.from_crontab(cron, timezone=TZ),
-        id="daily_update",
+        return
+    cfg = load_config()
+    if not cfg["schedule"].get("enabled", True):
+        logger.info("定时任务已禁用（config.json schedule.enabled=false）")
+        return
+    trigger = parse_cron(cfg["schedule"]["cron"])
+    _scheduler = AsyncIOScheduler()
+    _scheduler.add_job(
+        run_update_pipeline,
+        trigger,
+        kwargs={"trigger": "scheduled"},
+        id="scheduled_update",
         replace_existing=True,
+        max_instances=1,
+        coalesce=True,
     )
-    sched.start()
-    _scheduler = sched
-    return sched
+    _scheduler.start()
+    logger.info("定时任务已启动: cron=%s", cfg["schedule"]["cron"])
 
 
-def stop_scheduler() -> None:
+def shutdown_scheduler():
     global _scheduler
-    if _scheduler is not None:
+    if _scheduler:
         _scheduler.shutdown(wait=False)
         _scheduler = None

@@ -1,79 +1,81 @@
-"""流水线单测（4 用例）：全链路 mock / 进度统计 / 异常标记 / 僵尸恢复。"""
-import json
+"""更新管道测试 — 状态机流转（mock 采集与整合，避免真实网络/模型调用）"""
+import asyncio
+import sys
+from pathlib import Path
 
-from app.database import SessionLocal, init_db
-from app.models import RawItem, UpdateLog
-from app.services.update_job import recover_stale_jobs, run_update
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-
-def _seed_raw(job_id="job-x"):
-    s = SessionLocal()
-    s.add(RawItem(job_id=job_id, source_id="s1", title="T1",
-                  url=f"https://x/{job_id}", content="c"))
-    s.commit()
-    s.close()
+from app.database import SessionLocal  # noqa: E402
+from app.models import UpdateLog  # noqa: E402
+from app.services import update_job  # noqa: E402
 
 
-class TestPipeline:
-    def test_run_update_done(self, monkeypatch):
-        init_db()
-        _seed_raw()
+class FakeCollector:
+    """模拟采集：返回 3 个原始条目"""
+    async def collect(self, session, job_id=""):
+        from app.models import RawItem
+        from datetime import datetime
+        titles = ["Fake AI news item zero", "Robot policy paper released", "Open source VLM framework"]
+        for i, t in enumerate(titles):
+            session.add(RawItem(
+                job_id=job_id, source_id="test_src", title=t, url=f"https://fake.com/{i}",
+                content="fake content about AI model", fetched_at=datetime.utcnow(),
+            ))
+        session.commit()
+        return {"total_sources": 1, "ok_sources": 1, "fail_sources": 0,
+                "raw_items": len(titles), "source_status": {"test_src": {"ok": True, "count": len(titles)}}}
 
-        def fake_collect(session, job_id, only_source_ids=None, **kw):
-            return {"s1": {"fetched": 1, "kept": 1, "error": None}}
 
-        def fake_group(items, threshold=0.85, use_semantic=False):
-            return [list(items)]
+class FakeSummarizer:
+    """模拟整合：每组合并出一条 News"""
+    async def summarize_group(self, group):
+        from app.database import SessionLocal
+        from app.services.summarizer import create_news_fallback
+        db = SessionLocal()
+        try:
+            return create_news_fallback(db, group)
+        finally:
+            db.close()
 
-        def fake_summarize(provider, group, job_id=""):
-            return {"title": "T", "category": "行业动态", "summary": "S",
-                    "body": "B", "diagram": "", "confidence": 0.8,
-                    "quality_score": 0.7, "concepts": []}
 
-        monkeypatch.setattr("app.services.collector.collect", fake_collect)
-        monkeypatch.setattr("app.services.deduper.group_items", fake_group)
-        monkeypatch.setattr("app.services.summarizer.summarize_group_offline", fake_summarize)
+def test_pipeline_state_machine(monkeypatch):
+    monkeypatch.setattr(update_job.collector, "collect", FakeCollector().collect)
+    monkeypatch.setattr(update_job.summarizer, "summarize_group", FakeSummarizer().summarize_group)
 
-        res = run_update("job-x", trigger="schedule")
-        assert res["status"] == "done"
+    job_id = asyncio.run(update_job.run_update_pipeline(trigger="manual", job_id="testjob123"))
+    assert job_id == "testjob123"
 
-        s = SessionLocal()
-        log = s.query(UpdateLog).filter_by(job_id="job-x").first()
-        assert log.status == "done"
-        assert log.progress == 100
-        assert log.trigger == "schedule"
-        stats = json.loads(log.stats)
-        assert stats["news_created"] == 1
-        assert stats["raw_total"] == 1
-        s.close()
+    db = SessionLocal()
+    try:
+        job = db.get(UpdateLog, "testjob123")
+        assert job.status == "done"
+        assert job.progress == 100
+        assert job.trigger == "manual"
+        assert job.stage == "storing"
+        import json
+        stats = json.loads(job.stats)
+        assert stats["raw_items"] == 3
+        # 3 条 fake 条目 → 3 组（标题不同）→ 3 条新闻
+        assert stats["created"] == 3
+        assert stats["ok_sources"] == 1
+        assert job.duration_sec >= 0
+    finally:
+        db.close()
 
-    def test_run_update_error_marks_failed(self, monkeypatch):
-        init_db()
-        _seed_raw(job_id="job-err")
 
-        def bad_collect(session, job_id, only_source_ids=None, **kw):
-            raise RuntimeError("network down")
+def test_pipeline_handles_exception(monkeypatch):
+    """collector 抛异常 → 任务标记 failed 而非崩溃"""
+    async def boom(session, job_id=""):
+        raise RuntimeError("network down")
 
-        monkeypatch.setattr("app.services.collector.collect", bad_collect)
-        res = run_update("job-err")
-        assert res["status"] == "failed"
+    monkeypatch.setattr(update_job.collector, "collect", boom)
 
-        s = SessionLocal()
-        log = s.query(UpdateLog).filter_by(job_id="job-err").first()
-        assert log.status == "failed"
-        assert log.stage == "error"
-        assert "network down" in (log.stats or "")
-        s.close()
-
-    def test_recover_stale_jobs(self):
-        init_db()
-        s = SessionLocal()
-        s.add(UpdateLog(job_id="job-zombie", trigger="manual",
-                        status="running", progress=30, stage="summarize"))
-        s.commit()
-        n = recover_stale_jobs()
-        assert n >= 1
-        log = s.query(UpdateLog).filter_by(job_id="job-zombie").first()
-        assert log.status == "failed"
-        assert log.stage == "interrupted"
-        s.close()
+    asyncio.run(update_job.run_update_pipeline(trigger="manual", job_id="failjob"))
+    db = SessionLocal()
+    try:
+        job = db.get(UpdateLog, "failjob")
+        assert job.status == "failed"
+        assert "error" in job.stage
+        assert job.finished_at is not None
+    finally:
+        db.close()

@@ -1,177 +1,267 @@
-"""AI 整合服务：调 DeepSeek 生成 overview JSON → 建 News+Concepts；失败降级本地规则。
-
-离线调用（summarize_group_offline）不碰 DB，可在线程池并发执行；
-主线程用 materialize / fallback_news 统一入库，避免跨线程 session 竞态。
-"""
+"""AI 整合模块 — 调用 overview prompt 生成 News + Concepts；无 Key 时降级本地提取"""
+import asyncio
 import json
+import logging
+import re
 from datetime import datetime
 from pathlib import Path
 
+from sqlalchemy.orm import Session
+
+from app.ai.providers.router import get_provider
+from app.config import load_config, settings
+from app.database import SessionLocal
 from app.models import Concept, News
 
-PROMPTS_DIR = Path(__file__).resolve().parent.parent / "ai" / "prompts"
+logger = logging.getLogger(__name__)
 
-VALID_CATEGORIES = ["论文前沿", "行业动态", "产品动态", "机器人具身智能", "模型发布", "开源项目"]
+PROMPT_DIR = Path(__file__).resolve().parent.parent / "ai" / "prompts"
 
-# 源分类 → 默认资讯分类（LLM 未给/给了非法值时兜底）
-SOURCE_CATEGORY_MAP = {
-    "official": "模型发布",
-    "paper": "论文前沿",
-    "media": "行业动态",
-    "chinese": "行业动态",
-    "robotics": "机器人具身智能",
-    "report": "行业动态",
-}
+HOT_KEYWORDS = [
+    "发布", "推出", "launch", "release", "开源", "open source", "突破",
+    "重磅", "首个", "首款", "GPT", "Claude", "Gemini", "DeepSeek",
+    "机器人", "humanoid", "embodied", "具身", "超人类", "超越",
+]
 
-_DIFFICULTIES = ("easy", "medium", "hard")
+# 来源类别 → 基础质量分
+_CAT_SCORE = {"official": 90, "paper": 85, "robotics": 80, "chinese": 75, "media": 70}
 
 
 def load_prompt(name: str) -> str:
-    return (PROMPTS_DIR / f"{name}.md").read_text(encoding="utf-8")
+    return (PROMPT_DIR / name).read_text(encoding="utf-8")
 
 
-def source_category(source_id: str) -> str:
-    from app.config import settings
-    s = settings.get_source(source_id)
-    return SOURCE_CATEGORY_MAP.get((s or {}).get("category", ""), "行业动态")
+def _build_input_content(group: list[dict]) -> str:
+    """把多来源原始材料拼成 prompt 输入（标明来源，供可信度标注）"""
+    cfg = load_config()
+    src_names = {s["id"]: s["name"] for s in cfg["sources"]}
+    parts = []
+    for it in group:
+        name = src_names.get(it["source_id"], it["source_id"])
+        parts.append(f"【来源：{name}】\n标题：{it['title']}\n内容：{it['content'][:1200]}\n")
+    return "\n\n".join(parts)
 
 
-def _norm_concept(c: dict) -> dict:
-    d = c if isinstance(c, dict) else {}
-    diff = (d.get("difficulty") or "medium").lower()
-    return {
-        "term": str(d.get("term") or "")[:200],
-        "en": str(d.get("en") or "")[:200],
-        "explanation": str(d.get("explanation") or ""),
-        "analogy": str(d.get("analogy") or ""),
-        "difficulty": diff if diff in _DIFFICULTIES else "medium",
-    }
-
-
-def _normalize_overview(ov: dict, entries: list[dict]) -> dict:
-    cat = str(ov.get("category") or "").strip()
-    if cat not in VALID_CATEGORIES:
-        # entries 已携带按源分类映射好的中文类别，直接取用
-        cats = [e.get("source_category") for e in entries if e.get("source_category")]
-        cat = cats[0] if cats else "行业动态"
-    concepts = [_norm_concept(c) for c in (ov.get("concepts") or [])]
-    concepts = [c for c in concepts if c["term"]][:8]
-    return {
-        "title": str(ov.get("title") or "").strip()[:200],
-        "category": cat,
-        "summary": str(ov.get("summary") or "").strip(),
-        "body": str(ov.get("body") or "").strip(),
-        "diagram": str(ov.get("diagram") or "").strip(),
-        "confidence": _clamp_float(ov.get("confidence"), 0.0, 1.0, 0.7),
-        "quality_score": _clamp_float(ov.get("quality_score"), 0.0, 1.0, 0.7),
-        "concepts": concepts,
-    }
-
-
-def _clamp_float(v, lo, hi, default):
-    try:
-        f = float(v)
-        return max(lo, min(hi, f))
-    except (TypeError, ValueError):
-        return default
-
-
-def _group_entries(group) -> list[dict]:
-    return [
-        {
-            "title": it.title,
-            "url": it.url,
-            "content": (it.content or "")[:800],
-            "source_category": SOURCE_CATEGORY_MAP.get(_src_cat(it.source_id), ""),
-        }
-        for it in group
-    ]
-
-
-def _src_cat(source_id: str) -> str:
-    from app.config import settings
-    s = settings.get_source(source_id)
-    return (s or {}).get("category", "")
-
-
-# ---------------- 离线调用 ----------------
-def summarize_group_offline(provider, group, job_id: str = "") -> dict | None:
-    """并发安全：只做 LLM 调用 + 结构归一化，不写库。失败返回 None。"""
-    entries = _group_entries(group)
-    if not entries:
+def _parse_json(raw: str) -> dict | None:
+    """鲁棒解析模型输出：剥离 ```json 代码块，定位首个 JSON 对象"""
+    if not raw:
         return None
+    text = raw.strip()
+    text = re.sub(r"^```(?:json)?\s*", "", text)
+    text = re.sub(r"\s*```$", "", text)
     try:
-        ov = provider.chat_json([
-            {"role": "system", "content": load_prompt("overview")},
-            {"role": "user", "content": json.dumps(entries, ensure_ascii=False)},
-        ], temperature=0.3)
-        if not isinstance(ov, dict) or not (ov.get("title") or "").strip():
+        return json.loads(text)
+    except json.JSONDecodeError:
+        pass
+    # 兜底：截取第一个 { 到最后一个 }
+    start, end = text.find("{"), text.rfind("}")
+    if start != -1 and end > start:
+        try:
+            return json.loads(text[start:end + 1])
+        except json.JSONDecodeError:
             return None
-        return _normalize_overview(ov, entries)
-    except Exception:
-        return None
+    return None
 
 
-# ---------------- 入库 ----------------
-def materialize(session, group, ov: dict, job_id: str = "") -> News:
-    """按 overview 建 News + Concepts。group 内第一条的非空 published 作为发布时间。"""
-    source_ids = list(dict.fromkeys(it.source_id for it in group))
-    source_names = [_name_of(sid) for sid in source_ids]
-    source_urls = list(dict.fromkeys(it.url for it in group))
-    pub = next((it.published for it in group if it.published), None)
+async def summarize_group(group: list[dict]) -> News | None:
+    """整合一组多来源条目为一条 News（独立 session，支持并发）"""
+    session = SessionLocal()
+    try:
+        return await _summarize_group(session, group)
+    finally:
+        session.close()
+
+
+async def _summarize_group(session: Session, group: list[dict]) -> News | None:
+    input_content = _build_input_content(group)
+    if settings.deepseek_api_key:
+        try:
+            provider = get_provider("summarize")
+            prompt = load_prompt("overview.md").replace("{input_content}", input_content)
+            messages = [
+                {"role": "system", "content": prompt},
+                {"role": "user", "content": input_content},
+            ]
+            raw = await provider.complete_with_retry(
+                messages, retries=2, temperature=0.4, max_tokens=3000, json_mode=True,
+            )
+            data = _parse_json(raw)
+            if data and data.get("title"):
+                return create_news_from_overview(session, group, data)
+            logger.warning("overview 输出缺 title，降级本地提取: %.80s", raw or "")
+        except Exception as e:  # noqa: BLE001
+            logger.warning("AI 整合失败，降级本地提取: %s", e)
+    return create_news_fallback(session, group)
+
+
+# ---------- 入库 ----------
+
+def _earliest_published(group: list[dict]) -> datetime:
+    times = [it.get("published") for it in group if it.get("published")]
+    return min(times) if times else datetime.utcnow()
+
+
+def _source_meta(group: list[dict]) -> tuple[list[str], list[str], list[str]]:
+    """提取 (source_ids, source_names, source_urls)，三者索引一一对齐；
+    同一 source 多篇时，URL 取该源在 group 中的第一篇原文链接。"""
+    cfg = load_config()
+    src_names = {s["id"]: s["name"] for s in cfg["sources"]}
+    ids, names, urls = [], [], []
+    for it in group:
+        if it["source_id"] not in ids:
+            ids.append(it["source_id"])
+            names.append(src_names.get(it["source_id"], it["source_id"]))
+            urls.append(it.get("url", "") or "")
+    return ids, names, urls
+
+
+def _is_hot(data: dict | None, group: list[dict]) -> bool:
+    if data is None:
+        return len(group) > 1
+    title = (data.get("title") or "").lower()
+    cat = data.get("category", "")
+    if len(group) > 1 or cat in ("模型发布", "机器人/具身智能"):
+        return True
+    return any(k in title for k in HOT_KEYWORDS)
+
+
+def _quality_score(group: list[dict], has_deep: bool) -> float:
+    cfg = load_config()
+    cat_scores = []
+    for it in group:
+        for s in cfg["sources"]:
+            if s["id"] == it["source_id"]:
+                cat_scores.append(_CAT_SCORE.get(s.get("category", "media"), 70))
+                break
+    base = min(cat_scores) if cat_scores else 70
+    bonus = 5 if len(group) > 1 else 0
+    bonus += 5 if has_deep else 0
+    return min(100, base + bonus)
+
+
+def create_news_from_overview(session: Session, group: list[dict], data: dict) -> News:
+    """根据 overview JSON 建 News + Concepts（AI 与 seed 共用）"""
+    src_ids, src_names, src_urls = _source_meta(group)
+    body_html = _build_body_html(data)
+    diagram = data.get("diagram") or {}
+    confidence = data.get("confidence") or {}
 
     news = News(
-        title=ov["title"],
-        category=ov["category"],
-        summary=ov["summary"],
-        body=ov["body"],
-        diagram=ov["diagram"],
-        confidence=ov["confidence"],
-        source_ids=json.dumps(source_ids, ensure_ascii=False),
-        source_names=json.dumps(source_names, ensure_ascii=False),
-        source_urls=json.dumps(source_urls, ensure_ascii=False),
-        multi_source=len(source_urls) > 1,
-        quality_score=ov["quality_score"],
-        published_at=pub or datetime.utcnow(),
+        title=data.get("title", group[0]["title"])[:300],
+        category=data.get("category", "综合"),
+        summary=data.get("summary", "")[:500],
+        body=body_html,
+        diagram=json.dumps(diagram, ensure_ascii=False),
+        confidence=json.dumps(confidence, ensure_ascii=False),
+        source_ids=json.dumps(src_ids, ensure_ascii=False),
+        source_names=json.dumps(src_names, ensure_ascii=False),
+        source_urls=json.dumps(src_urls, ensure_ascii=False),
+        multi_source=len(group) > 1,
+        hot=_is_hot(data, group),
+        quality_score=_quality_score(group, bool(diagram.get("steps"))),
+        published_at=_earliest_published(group),
+        status="published",
     )
     session.add(news)
     session.flush()
-    for c in ov["concepts"]:
+
+    for t in (data.get("terms") or [])[:10]:
+        if not t.get("term"):
+            continue
         session.add(Concept(
             news_id=news.id,
-            term=c["term"],
-            en=c["en"],
-            explanation=c["explanation"],
-            analogy=c["analogy"],
-            difficulty=c["difficulty"],
+            term=t["term"],
+            en=t.get("en", ""),
+            explanation=t.get("explanation", ""),
+            analogy=t.get("analogy", ""),
+            difficulty=t.get("difficulty", "medium"),
         ))
+    session.commit()
     return news
 
 
-def fallback_news(session, group, job_id: str = "") -> News:
-    """降级：本地规则建 News（英文原文不翻译，标记低可信）。"""
-    first = group[0]
-    pub = next((it.published for it in group if it.published), None)
-    content = (first.content or "").strip()
+def _build_body_html(data: dict) -> str:
+    """sections JSON → 详情页正文 HTML"""
+    s = data.get("sections") or {}
+    parts = []
+    if s.get("overview"):
+        parts.append(f"<h2>为什么值得关注</h2><p>{s['overview']}</p>")
+    kps = s.get("key_points") or []
+    if kps:
+        parts.append("<h2>核心要点</h2><ul>" + "".join(f"<li>{k}</li>" for k in kps) + "</ul>")
+    dd = s.get("deep_dive") or {}
+    if dd.get("content"):
+        parts.append(
+            f'<div class="callout deep"><b>📖 展开讲解：{dd.get("concept", "核心概念")}</b>'
+            f"<br>{dd['content']}</div>"
+        )
+    imp = s.get("impact") or {}
+    impact_items = []
+    if imp.get("users"):
+        impact_items.append(f"<p><b>对用户：</b>{imp['users']}</p>")
+    if imp.get("pm"):
+        impact_items.append(f"<p><b>对产品经理：</b>{imp['pm']}</p>")
+    if imp.get("industry"):
+        impact_items.append(f"<p><b>对行业：</b>{imp['industry']}</p>")
+    if impact_items:
+        parts.append("<h2>影响解读</h2>" + "".join(impact_items))
+    risks = s.get("risks") or []
+    if risks:
+        parts.append(
+            '<div class="callout warn"><b>⚠️ 风险与局限</b><ul>'
+            + "".join(f"<li>{r}</li>" for r in risks) + "</ul></div>"
+        )
+    return "".join(parts)
+
+
+def create_news_fallback(session: Session, group: list[dict]) -> News:
+    """本地降级提取：无 API Key 或 AI 失败时，从原始内容生成基础条目"""
+    it = group[0]
+    src_ids, src_names, src_urls = _source_meta(group)
+    content = it.get("content", "") or it["title"]
+    summary = re.sub(r"\s+", " ", content)[:180]
+
+    body = (
+        "<h2>为什么值得关注</h2>"
+        f"<p>以下内容来自 {len(group)} 个信息源整合（本地提取模式，未接入大模型）：</p>"
+        "<h2>原文要点</h2>"
+        f"<p>{summary}</p>"
+        f'<div class="callout warn"><b>⚠️ 说明</b><br>当前未配置 DEEPSEEK_API_KEY，'
+        "本条为自动摘要降级产物。配置 API Key 后将由大模型生成深度解读。</div>"
+    )
     news = News(
-        title=(first.title or "未命名资讯")[:200],
-        category=source_category(first.source_id),
-        summary=content[:200],
-        body=content[:2000] or "（原文内容为空）",
-        diagram="",
-        confidence=0.4,
-        source_ids=json.dumps([first.source_id], ensure_ascii=False),
-        source_names=json.dumps([_name_of(first.source_id)], ensure_ascii=False),
-        source_urls=json.dumps([first.url], ensure_ascii=False),
+        title=it["title"][:300],
+        category=_infer_category(group),
+        summary=summary,
+        body=body,
+        diagram="{}",
+        confidence=json.dumps({"multi_source": len(group) > 1, "notes": "本地提取模式"}, ensure_ascii=False),
+        source_ids=json.dumps(src_ids, ensure_ascii=False),
+        source_names=json.dumps(src_names, ensure_ascii=False),
+        source_urls=json.dumps(src_urls, ensure_ascii=False),
         multi_source=len(group) > 1,
-        quality_score=0.3,
-        published_at=pub or datetime.utcnow(),
+        hot=len(group) > 1,
+        quality_score=_quality_score(group, False),
+        published_at=_earliest_published(group),
+        status="published",
     )
     session.add(news)
+    session.commit()
     return news
 
 
-def _name_of(source_id: str) -> str:
-    from app.config import settings
-    s = settings.get_source(source_id)
-    return (s or {}).get("name", source_id)
+def _infer_category(group: list[dict]) -> str:
+    cfg = load_config()
+    cats = []
+    for it in group:
+        for s in cfg["sources"]:
+            if s["id"] == it["source_id"]:
+                cats.append(s.get("category", ""))
+                break
+    if "robotics" in cats:
+        return "机器人/具身智能"
+    if "paper" in cats:
+        return "论文前沿"
+    if "official" in cats:
+        return "模型发布"
+    return "行业动态"
