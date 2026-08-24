@@ -1,0 +1,360 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI 洞察站 · 产品经理的 AI 资讯雷达</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='20' fill='%232563eb'/%3E%3Ctext x='50' y='68' font-size='52' text-anchor='middle'%3E%F0%9F%A4%96%3C/text%3E%3C/svg%3E">
+<style>
+  :root{
+    --bg:#f5f6fa; --card:#ffffff; --line:#e6e8ef; --text:#1f2329; --muted:#6b7280;
+    --primary:#2563eb; --primary-weak:#eff4ff; --ok:#16a34a; --warn:#d97706; --err:#dc2626;
+    --radius:12px; --shadow:0 1px 3px rgba(16,24,40,.06),0 1px 2px rgba(16,24,40,.04);
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+       background:var(--bg);color:var(--text);line-height:1.6}
+  a{color:var(--primary);text-decoration:none}
+  a:hover{text-decoration:underline}
+
+  header{position:sticky;top:0;z-index:20;background:#fff;border-bottom:1px solid var(--line);
+         display:flex;align-items:center;justify-content:space-between;padding:10px 20px;gap:12px}
+  .brand{display:flex;align-items:center;gap:10px;font-weight:700;font-size:18px}
+  .brand .logo{width:30px;height:30px;border-radius:8px;background:linear-gradient(135deg,#2563eb,#7c3aed);
+               display:flex;align-items:center;justify-content:center;font-size:16px}
+  .tagline{font-size:12px;color:var(--muted);font-weight:400;margin-left:6px}
+  .header-actions{display:flex;gap:8px}
+  .btn{border:1px solid var(--line);background:#fff;color:var(--text);padding:7px 14px;border-radius:8px;
+       font-size:13px;cursor:pointer;transition:.15s}
+  .btn:hover{border-color:var(--primary);color:var(--primary)}
+  .btn.primary{background:var(--primary);border-color:var(--primary);color:#fff}
+  .btn.primary:hover{background:#1d4ed8}
+  .btn:disabled{opacity:.55;cursor:not-allowed}
+
+  .banner{margin:12px 20px 0;padding:10px 14px;border-radius:10px;font-size:13px;display:flex;
+          align-items:center;gap:10px;border:1px solid var(--line);background:#fff}
+  .banner .bar{flex:1;max-width:180px;height:6px;background:#eef0f5;border-radius:99px;overflow:hidden}
+  .banner .bar i{display:block;height:100%;background:var(--primary);border-radius:99px;transition:width .5s}
+  .hidden{display:none!important}
+
+  main{max-width:960px;margin:0 auto;padding:20px 20px 80px}
+  .toolbar{display:flex;flex-direction:column;gap:10px;margin-bottom:16px}
+  .toolbar input{width:100%;padding:10px 14px;border:1px solid var(--line);border-radius:10px;font-size:14px;outline:none}
+  .toolbar input:focus{border-color:var(--primary);box-shadow:0 0 0 3px var(--primary-weak)}
+  .chips{display:flex;flex-wrap:wrap;gap:8px}
+  .chip{padding:5px 12px;border-radius:99px;border:1px solid var(--line);background:#fff;font-size:12.5px;
+        cursor:pointer;color:var(--muted);transition:.15s}
+  .chip:hover{border-color:var(--primary);color:var(--primary)}
+  .chip.active{background:var(--primary);border-color:var(--primary);color:#fff}
+
+  .card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);
+        padding:16px 18px;margin-bottom:12px;cursor:pointer;transition:.15s}
+  .card:hover{border-color:#c9d4f7;box-shadow:0 4px 12px rgba(37,99,235,.08);transform:translateY(-1px)}
+  .card-top{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px}
+  .badge{font-size:11.5px;padding:2px 9px;border-radius:99px;background:var(--primary-weak);color:var(--primary)}
+  .badge.multi{background:#fdf2f8;color:#db2777}
+  .badge.src{background:#f3f4f6;color:var(--muted)}
+  .card h3{font-size:16px;font-weight:600;margin-bottom:6px;line-height:1.45}
+  .card .summary{font-size:13.5px;color:var(--muted);margin-bottom:10px;display:-webkit-box;
+                 -webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+  .card-meta{display:flex;align-items:center;gap:10px;font-size:12px;color:var(--muted);flex-wrap:wrap}
+  .conf{display:inline-flex;align-items:center;gap:5px}
+  .conf .bar{width:44px;height:5px;background:#eef0f5;border-radius:99px;overflow:hidden}
+  .conf .bar i{display:block;height:100%;background:var(--ok)}
+  .card-meta time{color:#9aa0ab}
+  .more{color:var(--primary);font-size:12.5px}
+
+  #loadMoreWrap{text-align:center;margin:16px 0}
+  .empty{text-align:center;color:var(--muted);padding:60px 0;font-size:14px}
+
+  .back{background:none;border:none;color:var(--primary);font-size:14px;cursor:pointer;padding:6px 0;margin-bottom:12px}
+  .article{background:#fff;border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);padding:26px 28px}
+  .article h1{font-size:22px;line-height:1.4;margin-bottom:10px}
+  .meta-line{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:14px;font-size:12.5px;color:var(--muted)}
+  .article .lead{font-size:14.5px;color:#374151;background:#f8fafc;border-left:3px solid var(--primary);
+                 padding:10px 14px;border-radius:0 8px 8px 0;margin-bottom:18px}
+  .article h3{margin:20px 0 8px;font-size:16px;color:#111827}
+  .article p{margin-bottom:10px;font-size:14.5px}
+  .article ul,.article ol{margin:0 0 12px 20px}
+  .article li{margin-bottom:4px;font-size:14.5px}
+  .article code{background:#f3f4f6;border:1px solid var(--line);border-radius:4px;padding:1px 5px;font-size:13px}
+  .diagram{background:#0f172a;color:#e2e8f0;border-radius:10px;padding:14px 16px;font-family:ui-monospace,Consolas,monospace;
+           font-size:13px;white-space:pre;overflow-x:auto;margin:14px 0;line-height:1.5}
+  .score-row{display:flex;gap:22px;margin:14px 0;flex-wrap:wrap}
+  .score{display:flex;align-items:center;gap:7px;font-size:12.5px;color:var(--muted)}
+  .score .bar{width:90px;height:6px;background:#eef0f5;border-radius:99px;overflow:hidden}
+  .score .bar i{display:block;height:100%;background:var(--primary)}
+  .score .bar i.ok{background:var(--ok)}
+
+  .section-title{font-size:15px;font-weight:600;margin:22px 0 10px}
+  .concepts{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:10px}
+  .concept{background:#fafbfd;border:1px solid var(--line);border-radius:10px;padding:12px 14px}
+  .concept-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:5px}
+  .concept .term{font-weight:600;font-size:14.5px}
+  .concept .en{color:var(--muted);font-size:12px}
+  .diff{font-size:11px;padding:1px 8px;border-radius:99px}
+  .diff.easy{background:#dcfce7;color:#166534}
+  .diff.medium{background:#fef9c3;color:#854d0e}
+  .diff.hard{background:#fee2e2;color:#991b1b}
+  .concept .expl{font-size:13px;color:#374151;margin-bottom:5px}
+  .concept .analogy{font-size:12.5px;color:var(--muted);font-style:italic}
+  .sources{margin-top:8px}
+  .source-link{display:inline-flex;align-items:center;gap:6px;margin:4px 8px 4px 0;padding:5px 12px;border:1px solid var(--line);
+               border-radius:99px;background:#fff;font-size:12.5px;color:var(--primary)}
+  .source-link:hover{background:var(--primary-weak)}
+
+  .modal{position:fixed;inset:0;background:rgba(15,23,42,.45);z-index:50;display:flex;align-items:center;justify-content:center;padding:20px}
+  .modal-box{background:#fff;border-radius:14px;width:100%;max-width:640px;max-height:82vh;display:flex;flex-direction:column;
+             box-shadow:0 20px 50px rgba(0,0,0,.2)}
+  .modal-head{display:flex;align-items:center;justify-content:space-between;padding:14px 18px;border-bottom:1px solid var(--line)}
+  .modal-head h3{font-size:15px}
+  .modal-head button{background:none;border:none;font-size:22px;cursor:pointer;color:var(--muted);line-height:1}
+  .chat{flex:1;overflow-y:auto;padding:16px 18px;display:flex;flex-direction:column;gap:10px;background:#fafbfd}
+  .msg{max-width:85%;padding:9px 13px;border-radius:12px;font-size:13.5px;white-space:pre-wrap;word-break:break-word}
+  .msg.user{align-self:flex-end;background:var(--primary);color:#fff;border-bottom-right-radius:3px}
+  .msg.bot{align-self:flex-start;background:#fff;border:1px solid var(--line);border-bottom-left-radius:3px}
+  .msg.bot .provider{display:block;font-size:11px;color:var(--muted);margin-top:6px}
+  .presets{display:flex;gap:8px;flex-wrap:wrap;padding:10px 18px 0;border-top:1px solid var(--line)}
+  .presets button{font-size:12px;color:var(--primary);background:var(--primary-weak);border:none;border-radius:99px;padding:5px 12px;cursor:pointer}
+  .chat-input{display:flex;gap:8px;padding:12px 18px;border-top:1px solid var(--line)}
+  .chat-input input{flex:1;padding:9px 13px;border:1px solid var(--line);border-radius:9px;font-size:13.5px;outline:none}
+  .chat-input input:focus{border-color:var(--primary)}
+  .chat-input button{background:var(--primary);color:#fff;border:none;border-radius:9px;padding:0 18px;cursor:pointer;font-size:13.5px}
+  .typing{color:var(--muted);font-size:12.5px;padding:4px 2px}
+  @media(max-width:640px){.article{padding:18px 16px}.header-actions .btn{padding:6px 10px;font-size:12px}}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="brand"><span class="logo">🤖</span>AI 洞察站<span class="tagline">产品经理的 AI 资讯雷达</span></div>
+  <div class="header-actions">
+    <button class="btn" id="btnAgent">💬 问 Agent</button>
+    <button class="btn primary" id="btnUpdate">🔄 立即更新</button>
+  </div>
+</header>
+
+<div id="banner" class="banner hidden"></div>
+
+<main>
+  <section id="viewList">
+    <div class="toolbar">
+      <input id="searchInput" placeholder="🔍 搜索资讯标题 / 内容…">
+      <div class="chips" id="chips"></div>
+    </div>
+    <div id="newsList"></div>
+    <div id="loadMoreWrap"><button class="btn" id="btnLoadMore">加载更多</button></div>
+    <div id="listEmpty" class="empty hidden">暂无资讯 — 点击右上角「立即更新」开始采集</div>
+  </section>
+
+  <section id="viewDetail" class="hidden">
+    <button class="back" id="btnBack">← 返回列表</button>
+    <article class="article" id="detailArticle"></article>
+  </section>
+</main>
+
+<div id="agentModal" class="modal hidden">
+  <div class="modal-box">
+    <div class="modal-head"><h3>💬 问 Agent</h3><button id="btnCloseAgent">×</button></div>
+    <div class="presets" id="presets"></div>
+    <div class="chat" id="chat"></div>
+    <div class="chat-input">
+      <input id="agentInput" placeholder="基于站内最新资讯提问…（Enter 发送）">
+      <button id="btnSend">发送</button>
+    </div>
+  </div>
+</div>
+
+<script>
+"use strict";
+const $ = s => document.querySelector(s);
+const state = { page:1, pageSize:20, category:"", keyword:"", total:0, items:[], loading:false };
+
+/* ---------- 工具 ---------- */
+function esc(s){return String(s??"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;")}
+function fmtTime(iso){
+  if(!iso) return "";
+  const d = new Date(iso.includes("Z")||iso.includes("+") ? iso : iso+"Z");
+  if(isNaN(d)) return "";
+  const diff = (Date.now()-d.getTime())/1000;
+  if(diff < 3600) return Math.max(1,Math.floor(diff/60))+" 分钟前";
+  if(diff < 86400) return Math.floor(diff/3600)+" 小时前";
+  if(diff < 86400*7) return Math.floor(diff/86400)+" 天前";
+  return d.toLocaleDateString("zh-CN",{month:"numeric",day:"numeric"});
+}
+function fmtDate(iso){ if(!iso) return ""; const d=new Date(iso.includes("Z")||iso.includes("+")?iso:iso+"Z");
+  return d.toLocaleString("zh-CN",{year:"numeric",month:"long",day:"numeric",hour:"2-digit",minute:"2-digit"}); }
+function inline(s){
+  return s.replace(/\*\*([^*]+)\*\*/g,"<strong>$1</strong>")
+          .replace(/`([^`]+)`/g,"<code>$1</code>")
+          .replace(/(https?:\/\/[^\s<]+)/g,'<a href="$1" target="_blank" rel="noopener">$1</a>');
+}
+function md(text){
+  if(!text) return "";
+  const lines = esc(text).split("\n");
+  let html = "", list = null;
+  const close = () => { if(list){ html += "</"+list+">"; list=null; } };
+  for(const line of lines){
+    let m;
+    if(m = line.match(/^###\s+(.*)/)){ close(); html += "<h3>"+inline(m[1])+"</h3>"; }
+    else if(m = line.match(/^##\s+(.*)/)){ close(); html += "<h3>"+inline(m[1])+"</h3>"; }
+    else if(m = line.match(/^#\s+(.*)/)){ close(); html += "<h3>"+inline(m[1])+"</h3>"; }
+    else if(m = line.match(/^\s*[-*]\s+(.*)/)){ if(list!=="ul"){close(); html+="<ul>"; list="ul";} html += "<li>"+inline(m[1])+"</li>"; }
+    else if(m = line.match(/^\s*\d+[.、]\s+(.*)/)){ if(list!=="ol"){close(); html+="<ol>"; list="ol";} html += "<li>"+inline(m[1])+"</li>"; }
+    else if(!line.trim()){ close(); }
+    else { close(); html += "<p>"+inline(line)+"</p>"; }
+  }
+  close();
+  return html;
+}
+async function api(url, opts){
+  const r = await fetch(url, opts);
+  if(!r.ok){ const t = await r.text().catch(()=>""); throw new Error(r.status+" "+t.slice(0,80)); }
+  return r.json();
+}
+
+/* ---------- 列表 ---------- */
+async function loadCategories(){
+  try{
+    const j = await api("/api/news/categories");
+    const chips = $("#chips");
+    chips.innerHTML = '<span class="chip'+(state.category===""?" active":"")+'" data-c="">全部</span>' +
+      j.categories.map(c=>'<span class="chip'+(state.category===c.name?" active":"")+'" data-c="'+esc(c.name)+'">'+esc(c.name)+' <small>'+c.count+'</small></span>').join("");
+    chips.querySelectorAll(".chip").forEach(el=>el.onclick = ()=>{
+      state.category = el.dataset.c; state.page = 1; $("#newsList").innerHTML = "";
+      loadCategories(); loadList();
+    });
+  }catch(e){ /* 忽略 */ }
+}
+function cardHTML(n){
+  const confPct = Math.round((n.confidence||0)*100);
+  const confColor = confPct>=80?"var(--ok)":confPct>=60?"#eab308":"var(--muted)";
+  const srcs = (n.source_names||[]).slice(0,3).map(s=>'<span class="badge src">'+esc(s)+'</span>').join("");
+  return '<div class="card" data-id="'+n.id+'">'+
+    '<div class="card-top"><span class="badge">'+esc(n.category||"行业动态")+'</span>'+
+    (n.multi_source?'<span class="badge multi">多源整合</span>':'')+srcs+'</div>'+
+    '<h3>'+esc(n.title)+'</h3>'+
+    '<div class="summary">'+esc(n.summary||"")+'</div>'+
+    '<div class="card-meta"><span class="conf">可信度 <span class="bar"><i style="width:'+confPct+'%;background:'+confColor+'"></i></span>'+confPct+'%</span>'+
+    '<time>'+fmtTime(n.published_at)+'</time><span class="more">阅读全文 →</span></div></div>';
+}
+async function loadList(){
+  if(state.loading) return; state.loading = true;
+  const p = new URLSearchParams({page:state.page, page_size:state.pageSize});
+  if(state.category) p.set("category", state.category);
+  if(state.keyword) p.set("keyword", state.keyword);
+  try{
+    const j = await api("/api/news?"+p.toString());
+    state.total = j.total;
+    state.items.push(...j.items);
+    const box = $("#newsList");
+    box.insertAdjacentHTML("beforeend", j.items.map(cardHTML).join(""));
+    box.querySelectorAll(".card").forEach(el => el.onclick = ()=>openDetail(el.dataset.id));
+    $("#listEmpty").classList.toggle("hidden", state.items.length>0);
+    $("#loadMoreWrap").classList.toggle("hidden", state.items.length>=state.total);
+  }catch(e){ $("#listEmpty").textContent = "加载失败："+e.message; $("#listEmpty").classList.remove("hidden"); }
+  state.loading = false;
+}
+$("#searchInput").addEventListener("input", (()=>{ let t; return ()=>{ clearTimeout(t); t=setTimeout(()=>{
+  state.keyword = $("#searchInput").value.trim(); state.page=1; state.items=[];
+  $("#newsList").innerHTML=""; loadList();
+}, 350); }; })());
+$("#btnLoadMore").onclick = ()=>{ state.page++; loadList(); };
+
+/* ---------- 详情 ---------- */
+function conceptHTML(c){
+  return '<div class="concept"><div class="concept-head"><span class="term">'+esc(c.term)+'</span>'+
+    '<span class="diff '+esc(c.difficulty||"medium")+'">'+({easy:"简单",medium:"中等",hard:"较难"}[c.difficulty]||c.difficulty)+'</span></div>'+
+    (c.en?'<div class="en">'+esc(c.en)+'</div>':'')+
+    '<div class="expl">'+esc(c.explanation||"")+'</div>'+
+    (c.analogy?'<div class="analogy">💡 类比：'+esc(c.analogy)+'</div>':'')+'</div>';
+}
+async function openDetail(id){
+  try{
+    const n = await api("/api/news/"+id);
+    $("#viewList").classList.add("hidden");
+    $("#viewDetail").classList.remove("hidden");
+    window.scrollTo(0,0);
+    const confPct = Math.round((n.confidence||0)*100), qPct = Math.round((n.quality_score||0)*100);
+    const links = (n.source_links||[]).map(l=>'<a class="source-link" href="'+esc(l.url)+'" target="_blank" rel="noopener">↗ '+esc(l.name||l.url)+'</a>').join("");
+    const concepts = (n.concepts||[]).map(conceptHTML).join("");
+    $("#detailArticle").innerHTML =
+      '<h1>'+esc(n.title)+'</h1>'+
+      '<div class="meta-line"><span class="badge">'+esc(n.category||"行业动态")+'</span>'+
+      (n.multi_source?'<span class="badge multi">多源整合</span>':'')+
+      '<time>'+fmtDate(n.published_at)+'</time></div>'+
+      (n.summary?'<div class="lead">'+esc(n.summary)+'</div>':'')+
+      '<div class="score-row"><span class="score">可信度 <span class="bar"><i style="width:'+confPct+'%" class="'+(confPct>=60?"ok":"")+'"></i></span>'+confPct+'%</span>'+
+      '<span class="score">质量分 <span class="bar"><i style="width:'+qPct+'%" class="'+(qPct>=60?"ok":"")+'"></i></span>'+qPct+'%</span></div>'+
+      (n.diagram?'<div class="diagram">'+esc(n.diagram)+'</div>':'')+
+      '<div class="section-title">📄 深度解读</div>'+md(n.body||"")+
+      (concepts?'<div class="section-title">🧠 概念解释</div><div class="concepts">'+concepts+'</div>':'')+
+      (links?'<div class="section-title">🔗 原文来源</div><div class="sources">'+links+'</div>':'');
+  }catch(e){ alert("加载详情失败："+e.message); }
+}
+$("#btnBack").onclick = ()=>{ $("#viewDetail").classList.add("hidden"); $("#viewList").classList.remove("hidden"); };
+
+/* ---------- 更新横幅 ---------- */
+let bannerTimer = null;
+async function refreshBanner(){
+  try{
+    const j = await api("/api/update/latest");
+    const b = $("#banner"); b.classList.remove("hidden");
+    const st = j.stats||{};
+    if(j.status==="running"||j.status==="pending"){
+      const stageTxt = {collect:"采集中",dedup:"去重中",summarize:"AI 整合中",pending:"排队中"}[j.stage]||j.stage;
+      b.innerHTML = '<span>⏳ 正在'+stageTxt+'… '+j.progress+'%</span><span class="bar"><i style="width:'+j.progress+'%"></i></span>';
+      clearTimeout(bannerTimer); bannerTimer = setTimeout(refreshBanner, 3000);
+    }else if(j.status==="done"){
+      b.innerHTML = '<span>✅ 最近更新完成：新增 '+((st.news_created??st["news_created"])||0)+' 条解读（原始 '+((st.raw_total??st["raw_total"])||0)+' 条 → '+((st.groups??st["groups"])||0)+' 组）</span>';
+      clearTimeout(bannerTimer); bannerTimer = setTimeout(()=>b.classList.add("hidden"), 10000);
+    }else if(j.status==="failed"){
+      b.innerHTML = '<span>⚠️ 最近更新失败：'+esc(st.error||j.stage||"未知错误")+'</span>';
+      clearTimeout(bannerTimer); bannerTimer = setTimeout(()=>b.classList.add("hidden"), 10000);
+    }
+  }catch(e){ /* 无任务记录时不显示 */ }
+}
+$("#btnUpdate").onclick = async ()=>{
+  const btn = $("#btnUpdate"); btn.disabled = true; btn.textContent = "采集中…";
+  try{ await api("/api/update/trigger", {method:"POST"}); refreshBanner(); }
+  catch(e){ alert("触发失败："+e.message); }
+  setTimeout(()=>{ btn.disabled=false; btn.textContent="🔄 立即更新"; }, 6000);
+};
+
+/* ---------- Agent 问答 ---------- */
+const presets = ["用大白话讲讲最近 AI 行业发生了什么","哪些新闻对产品经理最有价值？","最近有什么新模型值得关注？"];
+$("#presets").innerHTML = presets.map(p=>'<button data-q="'+esc(p)+'">'+esc(p)+'</button>').join("");
+$("#presets").querySelectorAll("button").forEach(b=>b.onclick = ()=>{ $("#agentInput").value = b.dataset.q; sendQuestion(); });
+function appendMsg(role, text, provider){
+  const box = $("#chat");
+  const div = document.createElement("div");
+  div.className = "msg "+(role==="user"?"user":"bot");
+  div.innerHTML = esc(text).replace(/\n/g,"<br>") + (role==="bot"&&provider?'<span class="provider">—— '+esc(provider)+' 提供</span>':"");
+  box.appendChild(div); box.scrollTop = box.scrollHeight;
+  return div;
+}
+async function sendQuestion(){
+  const q = $("#agentInput").value.trim(); if(!q) return;
+  $("#agentInput").value = "";
+  appendMsg("user", q);
+  const typing = appendMsg("bot", "思考中…"); typing.classList.add("typing");
+  try{
+    const j = await api("/api/agent/ask", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({question:q})});
+    typing.remove();
+    appendMsg("bot", j.answer, j.provider);
+  }catch(e){
+    typing.remove(); appendMsg("bot", "出错了："+e.message);
+  }
+}
+$("#btnSend").onclick = sendQuestion;
+$("#agentInput").addEventListener("keydown", e=>{ if(e.key==="Enter") sendQuestion(); });
+$("#btnAgent").onclick = ()=>{ $("#agentModal").classList.remove("hidden"); $("#agentInput").focus(); };
+$("#btnCloseAgent").onclick = ()=>{ $("#agentModal").classList.add("hidden"); };
+$("#agentModal").addEventListener("click", e=>{ if(e.target.id==="agentModal") $("#agentModal").classList.add("hidden"); });
+
+/* ---------- 启动 ---------- */
+loadCategories(); loadList(); refreshBanner();
+setInterval(()=>{ /* 每 60s 轻量刷新横幅（任务完成时自动收起） */ if(!$("#banner").classList.contains("hidden")) refreshBanner(); }, 60000);
+</script>
+</body>
+</html>

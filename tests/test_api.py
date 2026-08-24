@@ -1,118 +1,112 @@
-"""API 集成测试（使用独立临时数据库，不污染主库）。"""
-import os
-import tempfile
-from pathlib import Path
+"""API 集成测试（6 用例）：health / 列表筛选 / 详情 / Agent 问答 / 更新任务。"""
+from app.ai.base import ProviderRegistry
+from app.database import SessionLocal, init_db
+from app.models import Concept, News
 
-import pytest
-from fastapi.testclient import TestClient
-
-# 在导入 app 前设置独立配置（临时目录 + 关闭自动采集）
-_TMP = tempfile.mkdtemp(prefix="aih-test-")
-os.environ["AIH_CONFIG"] = str(Path(_TMP) / "config.json")
-
-import json
-
-CONFIG = {
-    "site": {"name": "AI 洞察站测试"},
-    "collector": {
-        "enabled": False,  # 测试中不启动定时采集
-        "collect_on_start": False,
-        "frequency_hours": 12,
-        "sources": [],
-    },
-    "processor": {"dedup_threshold": 0.85, "relevance_threshold": 0.6, "max_terms": 8},
-    "llm": {"provider": "deepseek", "model": "deepseek-chat",
-            "base_url": "https://api.deepseek.com/v1/chat/completions",
-            "api_key_env": "DEEPSEEK_API_KEY", "timeout": 60, "max_retries": 2},
-    "server": {"host": "0.0.0.0", "port": 8000, "database": os.path.join(_TMP, "test.db")},
-}
-with open(os.environ["AIH_CONFIG"], "w", encoding="utf-8") as f:
-    json.dump(CONFIG, f, ensure_ascii=False)
-
-from backend import database as db
-from backend.main import app
-
-# 清空数据库（首次导入即创建）
-conn = db._get_conn()
-conn.execute("DELETE FROM items")
-conn.execute("DELETE FROM notifications")
-conn.execute("DELETE FROM sources")
-conn.execute("DELETE FROM sqlite_sequence")  # 重置自增，保证 id 从 1 开始
-conn.commit()
-
-# 插入测试数据
-ITEM_ID = db.insert_item({
-    "title": "测试：DeepSeek 发布新一代推理模型",
-    "summary": "DeepSeek 发布新一代推理模型，性能大幅提升。",
-    "content": "## 背景概述\n测试内容\n## 核心要点\n- 要点1\n## 技术细节\n- 细节1\n## 影响分析\n- 影响1",
-    "category": "模型发布",
-    "url": "https://example.com/deepseek-v4",
-    "source_ids": ["deepseek", "test"],
-    "source_names": ["DeepSeek", "测试源"],
-    "published_at": "2026-08-24T00:00:00+00:00",
-    "quality": 0.95,
-    "terms": [{"term": "推理模型", "abbreviation": "Reasoning", "explanation": "能逐步思考的模型", "analogy": "做题先打草稿", "difficulty": "easy"}],
-})
-db.add_notification("发现 1 条新的 AI 资讯", 1, 1)
+from fake_provider import FakeProvider
 
 
-@pytest.fixture(scope="module")
-def client():
-    return TestClient(app)
+def _seed_news(n=2, keyword="OpenAI"):
+    s = SessionLocal()
+    for i in range(n):
+        news = News(
+            title=f"测试资讯 {i} 号：{keyword} 发布新模型",
+            category="模型发布" if i % 2 == 0 else "行业动态",
+            summary="这是一段摘要内容",
+            body="## 背景\n正文内容",
+            diagram="A -> B",
+            confidence=0.8,
+            quality_score=0.7,
+            source_ids='["openai"]',
+            source_names='["OpenAI Blog"]',
+            source_urls='["https://openai.com/news/"]',
+            multi_source=False,
+        )
+        s.add(news)
+        s.flush()
+        s.add(Concept(news_id=news.id, term="大语言模型", en="LLM",
+                      explanation="解释", analogy="类比", difficulty="easy"))
+    s.commit()
+    s.close()
 
 
-class TestApi:
+class TestHealth:
     def test_health(self, client):
         r = client.get("/api/health")
         assert r.status_code == 200
-        assert r.json()["status"] == "ok"
+        body = r.json()
+        assert body["status"] == "ok"
+        assert body["app"] == "ai-insight-hub"
 
-    def test_meta(self, client):
-        r = client.get("/api/meta")
-        d = r.json()
-        assert d["total_items"] >= 1
-        assert d["notification"]["new_count"] == 1
-        assert "模型发布" in d["categories"]
 
-    def test_list_items(self, client):
-        r = client.get("/api/items", params={"page": 1, "page_size": 10})
-        d = r.json()
-        assert d["total"] >= 1
-        assert d["items"][0]["is_multi_source"] is True
-
-    def test_search(self, client):
-        r = client.get("/api/items", params={"q": "DeepSeek"})
-        assert r.json()["total"] >= 1
-
-    def test_category_filter(self, client):
-        r = client.get("/api/items", params={"category": "模型发布"})
-        assert r.json()["total"] >= 1
-
-    def test_source_filter(self, client):
-        r = client.get("/api/items", params={"source": "deepseek"})
-        assert r.json()["total"] >= 1
-
-    def test_detail(self, client):
-        r = client.get(f"/api/items/{ITEM_ID}")
+class TestNews:
+    def test_list_empty(self, client):
+        r = client.get("/api/news")
         assert r.status_code == 200
-        d = r.json()
-        assert d["terms"][0]["term"] == "推理模型"
-        assert "## 背景概述" in d["content"]
+        assert r.json()["total"] == 0
+
+    def test_list_and_detail(self, client):
+        init_db()
+        _seed_news(2)
+        r = client.get("/api/news")
+        assert r.status_code == 200
+        body = r.json()
+        assert body["total"] == 2
+        first = body["items"][0]
+        assert first["source_links"] and first["source_links"][0]["url"].startswith("http")
+
+        d = client.get(f"/api/news/{first['id']}")
+        assert d.status_code == 200
+        detail = d.json()
+        assert detail["concepts"] and detail["concepts"][0]["term"] == "大语言模型"
+        assert detail["diagram"] == "A -> B"
+        assert detail["confidence"] == 0.8
+
+    def test_filters(self, client):
+        init_db()
+        _seed_news(2)
+        r = client.get("/api/news", params={"category": "行业动态"})
+        assert r.json()["total"] == 1
+
+        r2 = client.get("/api/news", params={"keyword": "不存在的关键词"})
+        assert r2.json()["total"] == 0
+
+        r3 = client.get("/api/news", params={"keyword": "OpenAI"})
+        assert r3.json()["total"] == 2
 
     def test_detail_404(self, client):
-        r = client.get("/api/items/99999")
+        r = client.get("/api/news/99999")
         assert r.status_code == 404
 
-    def test_ask(self, client):
-        r = client.post(f"/api/items/{ITEM_ID}/ask", json={"question": "这是什么？"})
-        assert r.status_code == 200
-        assert r.json()["conversation"][-1]["role"] == "assistant"
 
-    def test_ask_empty(self, client):
-        r = client.post(f"/api/items/{ITEM_ID}/ask", json={"question": "  "})
-        assert r.status_code == 422
-
-    def test_collect_disabled(self, client):
-        # 无数据源时采集返回空统计而不是报错
-        r = client.post("/api/admin/collect")
+class TestAgent:
+    def test_ask(self, client, monkeypatch):
+        monkeypatch.setitem(ProviderRegistry._providers, "mock", FakeProvider())
+        r = client.post("/api/agent/ask", json={"question": "什么是大模型？"})
         assert r.status_code == 200
+        body = r.json()
+        assert body["answer"] == "这是测试回答。"
+        assert body["provider"] == "fake"
+
+
+class TestUpdate:
+    def test_trigger_and_status(self, client, monkeypatch):
+        triggered = {}
+
+        def fake_async(job_id, trigger="manual", only_source_ids=None):
+            triggered["job_id"] = job_id
+
+        monkeypatch.setattr("app.api.update.run_update_async", fake_async)
+        r = client.post("/api/update/trigger")
+        assert r.status_code == 200
+        job_id = r.json()["job_id"]
+        assert triggered.get("job_id") == job_id
+
+        latest = client.get("/api/update/latest")
+        assert latest.status_code == 200
+        assert latest.json()["job_id"] == job_id
+        assert latest.json()["status"] in ("running", "pending")
+
+        one = client.get(f"/api/update/{job_id}")
+        assert one.status_code == 200
+        assert one.json()["trigger"] == "manual"
